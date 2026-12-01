@@ -609,3 +609,38 @@ label.gcardx.flo { cursor: pointer; }
 [data-theme="og"] #toast { background: #fdfbf3; }
 /* Karigar: broken squares */
 .die.broken { display: grid; place-items: center; background: transparent; box-shadow: none; color: #d0606a; font: 700 calc(var(--cell, 54px) * .5)/1 var(--sans); }
+
+/* ---------- Wood: maple panels, walnut window boards, oak table. Grain is public/wood.jpg
+   (grayscale, from tools/woodgrain.py), tinted per surface with multiply. ---------- */
+[data-theme="wood"] {
+  --ink: #3b2416; --bg: #6e4a2f; --bg2: #8a5f3d; --panel: #f3e2c4; --panel-solid: #f3e2c4;
+  --line: rgba(74,44,24,.25); --line-strong: rgba(74,44,24,.55);
+  --gold: #8a5a1c; --gold-hi: #4a2c18; --gold-lo: #c79a5a;
+  --text: #2e1d12; --muted: #6f5642;
+  --surface: rgba(255,246,228,.55); --surface-2: rgba(255,246,228,.8);
+  --header: #4a2f1d;
+  --shadow: 0 10px 24px rgba(30,15,5,.45), 0 1px 0 rgba(255,240,210,.5) inset;
+  --pane: linear-gradient(160deg, #efe0c4, #dcc6a0); --pane-num: linear-gradient(160deg, #fff8ea, #eadbbd);
+  --board: #6b4226; --board-2: #4a2c18; --board-rim: #c79a5a;
+  --wood: url(/wood.jpg);
+}
+[data-theme="wood"] body { background: radial-gradient(ellipse at 50% 30%, transparent 40%, rgba(20,10,4,.45) 100%), var(--wood) 0 0 / 768px 512px, #a8744a; background-blend-mode: normal, multiply; }
+[data-theme="wood"] body::before { display: none; }
+[data-theme="wood"] header { background: var(--wood) 0 0 / 768px 512px, #5a3820; background-blend-mode: multiply; border-bottom: 2px solid #2e1a0e; color: #f6e6c8; }
+[data-theme="wood"] header .muted { color: #e0c9a4; }
+[data-theme="wood"] h1 { background: linear-gradient(180deg, #ffe7b0, #e0b46a 60%, #b8843c); -webkit-background-clip: text; background-clip: text; }
+[data-theme="wood"] header .code, [data-theme="wood"] header b { color: #ffe7b0; }
+[data-theme="wood"] .panel, [data-theme="wood"] .turnbar {
+  background: linear-gradient(rgba(255,244,222,.55), rgba(255,244,222,.55)), var(--wood) 120px 40px / 768px 512px, #e8c590;
+  background-blend-mode: normal, multiply; border: 1px solid #8a6038; }
+[data-theme="wood"] .turnbar.mine { background: linear-gradient(90deg, rgba(255,214,140,.55), rgba(255,244,222,.5) 60%), var(--wood) 300px 0 / 768px 512px, #e8c590; background-blend-mode: normal, multiply; border-color: #8a5a1c; }
+[data-theme="wood"] .window { background: var(--wood) 40px 200px / 768px 512px, #8a5a36; background-blend-mode: multiply; }
+[data-theme="wood"] .window.small { background-size: 384px 256px; }
+[data-theme="wood"] h2, [data-theme="wood"] b, [data-theme="wood"] .card b, [data-theme="wood"] .pchoice .pn, [data-theme="wood"] .gcard .pn, [data-theme="wood"] .clock { color: #3b2416; }
+[data-theme="wood"] input, [data-theme="wood"] select { background: #fff8ea; color: var(--text); border-color: #a07850; }
+[data-theme="wood"] button { background: rgba(255,248,234,.85); color: var(--text); border-color: #a07850; }
+[data-theme="wood"] header button, [data-theme="wood"] header select { background: rgba(255,240,210,.12); color: #f6e6c8; border-color: #c79a5a; }
+[data-theme="wood"] header select option { color: #2e1d12; }
+[data-theme="wood"] button.primary { color: #2a1606; background: linear-gradient(180deg, #f3c977, #d39a45 55%, #a8702c); border-color: #7a4e1c; }
+[data-theme="wood"] .gcard, [data-theme="wood"] .gcardx { background: rgba(255,250,240,.75); }
+[data-theme="wood"] #toast { background: #f3e2c4; }

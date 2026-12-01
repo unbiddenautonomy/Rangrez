@@ -654,7 +654,7 @@ function renderEnd() {
 
 // Theme, remembered on this device. Picking a theme also switches to its default
 // colors and dice; both can still be changed independently afterwards.
-const THEME_DEFAULTS = { dark: ['heritage', 'classic'], light: ['heritage', 'classic'], pottery: ['heritage', 'classic'], atelier: ['heritage', 'glass'], og: ['og', 'glass'] };
+const THEME_DEFAULTS = { dark: ['heritage', 'classic'], light: ['heritage', 'classic'], pottery: ['heritage', 'classic'], atelier: ['heritage', 'glass'], og: ['og', 'glass'], wood: ['heritage', 'classic'] };
 {
   const sel = document.getElementById('theme');
   sel.value = document.documentElement.dataset.theme;
