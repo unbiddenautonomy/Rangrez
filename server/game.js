@@ -243,7 +243,9 @@ function view(g, pi) {
   return {
     phase: g.phase, patternSet: g.patternSet || 'original', mode: g.mode || 'untimed', deadline: g.deadline || null, now: Date.now(), round: g.round, rounds: ROUNDS, turn: g.turn, order: g.order, current: g.phase === 'playing' ? current(g) : null,
     secondTurn: isSecondTurn(g), pool: g.pool, track: g.track, lock: g.lock, log: g.log.slice(-25), results: g.results, you: pi,
-    objectives: g.objectives.map((id) => ({ id, name: OBJECTIVES[id].name, text: OBJECTIVES[id].text, pts: OBJECTIVES[id].pts })),
+    objectives: g.objectives.map((id) => ({ id, name: OBJECTIVES[id].name, text: OBJECTIVES[id].text, pts: OBJECTIVES[id].pts,
+      mine: g.players[pi] ? OBJECTIVES[id].score(g.players[pi].window) : 0 })),
+    secretScore: g.players[pi] && g.players[pi].secret ? g.players[pi].window.filter((d) => d && d.color === g.players[pi].secret).reduce((t, d) => t + d.value, 0) : 0,
     tools: g.tools.map((t) => ({ ...t, name: TOOLS[t.id].name, text: TOOLS[t.id].text, cost: t.used ? 2 : 1 })),
     players: g.players.map((p, i) => ({
       name: p.name, bot: p.bot || null, connected: p.connected, window: p.window, favor: p.favor, placed: p.placed, toolUsed: p.toolUsed,

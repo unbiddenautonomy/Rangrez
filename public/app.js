@@ -64,14 +64,15 @@ function dieHtml(d, attrs = '', cls = '') {
   return `<div class="die d-${d.color} ${cls}" data-v="${d.value}" ${attrs} title="${COLOR_NAMES[d.color]} ${d.value}">${[...Array(9)].map((_, i) => `<i class="${on.includes(i) ? 'on' : ''}"></i>`).join('')}</div>`;
 }
 function windowHtml(pattern, win, opts = {}) {
-  let h = `<div class="window ${opts.small ? 'small' : ''}">`;
+  let h = `<div class="window ${opts.small ? 'small' : ''} ${opts.cls || ''}">`;
   for (let i = 0; i < 20; i++) {
     const req = pattern.rows[Math.floor(i / 5)][i % 5];
     const cls = req === '.' ? '' : /[1-6]/.test(req) ? 'v' : 'c-' + req;
     const d = win && win[i];
     const click = opts.clickable && opts.clickable(i, d);
-    h += `<div class="cell ${cls} ${click ? 'clickable' : ''} ${opts.from === i ? 'from' : ''}" ${click ? `data-cell="${i}"` : ''}>`;
-    if (d) h += dieHtml(d);
+    const risk = opts.risk && opts.risk.has(i);
+    h += `<div class="cell ${cls} ${click ? 'clickable' : ''} ${risk ? 'risk' : ''} ${opts.from === i ? 'from' : ''}" ${click ? `data-cell="${i}"` : ''} ${opts.mine ? `data-idx="${i}"` : ''}>`;
+    if (d) h += dieHtml(d, opts.mine && opts.movable ? `data-wdie="${i}"` : '');
     else if (/[1-6]/.test(req)) h += dieHtml({ color: 'X', value: +req });
     h += '</div>';
   }
@@ -257,50 +258,131 @@ function renderChoosing() {
 const TOOL_HELP = {
   chisel: 'Pick a pool die, then press + or −.', recast: 'Pick a pool die, then press Use.', flip: 'Pick a pool die, then press Use.',
   swapTrack: 'Pick a pool die and a round-track die, then press Use.', stir: 'Press Use to reroll the pool.',
-  leadKnife: 'Click a die in your window, then its new cell.', file: 'Click a die in your window, then its new cell.',
-  loose: 'Pick a pool die, then click any cell not touching a die.',
+  leadKnife: 'Click a die in your window, then its new square.', file: 'Click a die in your window, then its new square.',
+  loose: 'Pick a pool die, then a square not touching any die.',
+};
+
+// ---------- Placement rules on the client (for highlighting only; the server decides) ----------
+const COLS = 5, ROWS = 4;
+const nbOrth = (i) => { const r = Math.floor(i / COLS), c = i % COLS, o = []; if (r > 0) o.push(i - COLS); if (r < ROWS - 1) o.push(i + COLS); if (c > 0) o.push(i - 1); if (c < COLS - 1) o.push(i + 1); return o; };
+const nbAll = (i) => { const r = Math.floor(i / COLS), c = i % COLS, o = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((a || b) && r + a >= 0 && r + a < ROWS && c + b >= 0 && c + b < COLS) o.push((r + a) * COLS + c + b); return o; };
+const reqOf = (pat, i) => { const ch = pat.rows[Math.floor(i / COLS)][i % COLS]; return ch === '.' ? null : ch; };
+function legal(win, pat, d, i, o = {}) {
+  if (win[i]) return false;
+  const empty = win.every((x) => !x), r = Math.floor(i / COLS), c = i % COLS;
+  if (empty) { if (!(r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1)) return false; }
+  else if (o.noAdj) { if (nbAll(i).some((j) => win[j])) return false; }
+  else if (!nbAll(i).some((j) => win[j])) return false;
+  const q = reqOf(pat, i);
+  if (q && /[RYGBP]/.test(q) && !o.ignoreColor && d.color !== q) return false;
+  if (q && /[1-6]/.test(q) && !o.ignoreValue && d.value !== +q) return false;
+  return nbOrth(i).every((j) => !win[j] || (win[j].color !== d.color && win[j].value !== d.value));
+}
+// Empty squares that no die could ever fill (restriction + neighbours rule them all out).
+function deadCount(win, pat) {
+  let n = 0;
+  for (let j = 0; j < 20; j++) {
+    if (win[j]) continue;
+    const q = reqOf(pat, j), nb = nbOrth(j).map((k) => win[k]).filter(Boolean);
+    const cs = q && /[RYGBP]/.test(q) ? [q] : ['R', 'Y', 'G', 'B', 'P'], vs = q && /[1-6]/.test(q) ? [+q] : [1, 2, 3, 4, 5, 6];
+    if (!(cs.some((c) => !nb.some((x) => x.color === c)) && vs.some((v) => !nb.some((x) => x.value === v)))) n++;
+  }
+  return n;
+}
+// For die d: which squares are legal, and which of those would doom another square (assistant).
+function targetsFor(win, pat, d, o = {}) {
+  const ok = new Set(), risk = new Set();
+  if (!d) return { ok, risk };
+  const before = deadCount(win, pat);
+  for (let i = 0; i < 20; i++) {
+    if (!legal(win, pat, d, i, o)) continue;
+    ok.add(i);
+    if (prefs.assist) { const w = win.slice(); w[i] = d; if (deadCount(w, pat) > before) risk.add(i); }
+  }
+  return { ok, risk };
+}
+
+// ---------- Player preferences (this device) ----------
+const prefs = { place: localStorage.getItem('rz-place') || 'both', assist: localStorage.getItem('rz-assist') !== 'off' };
+
+// ---------- Card illustrations (original diagrams) ----------
+const mini = (colors) => colors.map((c) => `<span class="mini ${c === '.' ? 'mini-empty' : 'c-' + c}"></span>`).join('');
+const nd = (v) => dieHtml({ color: 'X', value: v }).replace('class="die', 'class="die artdie');
+const cd = (c, v) => dieHtml({ color: c, value: v });
+const ART = {
+  prismRows: () => `<div class="art-row">${mini(['R', 'Y', 'G', 'B', 'P'])}</div>`,
+  prismCols: () => `<div class="art-col">${mini(['B', 'R', 'P', 'Y'])}</div>`,
+  numRows: () => `<div class="art-row">${[2, 5, 1, 6, 3].map(nd).join('')}</div>`,
+  numCols: () => `<div class="art-col">${[4, 1, 6, 2].map(nd).join('')}</div>`,
+  lowPair: () => `<div class="art-row">${nd(1)}${nd(2)}</div>`,
+  midPair: () => `<div class="art-row">${nd(3)}${nd(4)}</div>`,
+  highPair: () => `<div class="art-row">${nd(5)}${nd(6)}</div>`,
+  allValues: () => `<div class="art-row">${[1, 2, 3, 4, 5, 6].map(nd).join('')}</div>`,
+  allColors: () => `<div class="art-row">${['R', 'Y', 'G', 'B', 'P'].map((c, k) => cd(c, [3, 5, 2, 6, 4][k])).join('')}</div>`,
+  chains: () => `<div class="art-grid">${mini(['G', '.', '.', '.', 'G', '.', 'B', '.', 'G'])}</div>`,
+  chisel: () => `<div class="art-row">${cd('B', 3)}<span class="art-sym">→</span>${cd('B', 4)}<span class="art-or">or</span>${cd('B', 2)}</div>`,
+  recast: () => `<div class="art-row">${cd('R', 2)}<span class="art-sym">↻</span>${cd('R', 5)}</div>`,
+  flip: () => `<div class="art-row">${cd('Y', 2)}<span class="art-sym">⇅</span>${cd('Y', 5)}</div>`,
+  leadKnife: () => `<div class="art-row"><div class="art-grid">${mini(['.', 'R', '.', 'B', '.', '.', '.', '.', '.'])}</div><span class="art-sym">⤳</span><span class="art-note"><span class="strike">color</span></span></div>`,
+  file: () => `<div class="art-row"><div class="art-grid">${mini(['.', '.', '.', '.', 'G', '.', '.', '.', '.'])}</div><span class="art-sym">⤳</span><span class="art-note"><span class="strike">number</span></span></div>`,
+  swapTrack: () => `<div class="art-row">${cd('P', 4)}<span class="art-sym">⇄</span><span class="art-track">${cd('G', 1)}</span></div>`,
+  stir: () => `<div class="art-row">${cd('R', 1)}${cd('G', 6)}${cd('B', 3)}<span class="art-sym">↻</span></div>`,
+  loose: () => `<div class="art-grid">${mini(['B', '.', '.', '.', '.', '.', '.', '.', 'Y'])}</div>`,
 };
 
 function renderGame() {
   const me = S.players[S.you], mine = S.current === S.you, cur = S.players[S.current];
-  const moving = ui.tool === 'leadKnife' || ui.tool === 'file';
-  const canPlace = mine && !me.placed;
-  const clickable = (i, d) => {
-    if (!mine) return false;
-    if (moving) return ui.from === null ? !!d : !d;
-    return canPlace && ui.die !== null && !d;
-  };
-  const orderNames = S.order.map((pi, k) => `<span style="${k === S.turn ? 'color:var(--gold);font-weight:700' : k < S.turn ? 'opacity:.4' : ''}">${esc(S.players[pi].name)}</span>`).join(' → ');
+  const pat = me.pattern, moving = ui.tool === 'leadKnife' || ui.tool === 'file';
+  const sel = ui.die !== null ? S.pool.find((d) => d.id === ui.die) : null;
+  let t = { ok: new Set(), risk: new Set() };
+  if (mine && moving && ui.from !== null) { const w = me.window.slice(); const d = w[ui.from]; w[ui.from] = null; t = targetsFor(w, pat, d, ui.tool === 'leadKnife' ? { ignoreColor: true } : { ignoreValue: true }); }
+  else if (mine && !me.placed && sel) t = targetsFor(me.window, pat, sel, { noAdj: ui.tool === 'loose' && me.window.some(Boolean) });
+  ui.targets = t;
+  const clickable = (i, d) => mine && (moving ? (ui.from === null ? !!d : t.ok.has(i)) : (!me.placed && t.ok.has(i)));
+  const orderNames = S.order.map((pi, k) => `<span class="${k === S.turn ? 'now' : k < S.turn ? 'done' : ''}">${esc(S.players[pi].name)}</span>`).join('<span class="arrow">›</span>');
+  const hint = mine ? (me.placed ? 'Die placed. Use a tool or end your turn.' : ui.tool ? TOOL_HELP[ui.tool] : prefs.place === 'drag' ? 'Drag a die onto your window.' : prefs.place === 'click' ? 'Click a die, then a lit square.' : 'Click a die then a lit square, or drag it onto your window.') : (cur.bot ? esc(cur.name) + ' is thinking…' : 'Waiting for ' + esc(cur.name) + '…');
+  const opp = S.players.map((p, i) => [p, i]).filter(([, i]) => i !== S.you);
 
   $app.innerHTML = `
   <div class="turnbar ${mine ? 'mine' : ''}">
-    <div><b>Round ${S.round}/${S.rounds}</b> · ${mine ? 'Your turn' : `${esc(cur.name)}'s turn`} ${mine && S.secondTurn ? '(second pick)' : ''}<div class="muted">${orderNames}</div></div>
-    <div style="display:flex;gap:10px;align-items:center">${S.deadline ? '<span id="clock" class="clock"></span>' : ''}${mine ? `<button class="primary" id="pass">${me.placed ? 'End turn' : 'Pass'}</button>` : ''}</div>
+    <div><b>Round ${S.round}/${S.rounds}</b> · ${mine ? 'Your turn' : `${esc(cur.name)}'s turn`} ${mine && S.secondTurn ? '(second pick)' : ''}<div class="order">${orderNames}</div></div>
+    <div class="tb-right">${S.deadline ? '<span id="clock" class="clock"></span>' : ''}${mine ? `<button class="primary" id="pass">${me.placed ? 'End turn' : 'Pass'}</button>` : ''}</div>
   </div>
-  <div class="game" style="margin-top:14px">
-    <div class="stack">
-      <div class="panel">
-        <h3>Draft pool</h3>
-        <div class="pool">${S.pool.map((d) => dieHtml(d, `data-die="${d.id}"`, (ui.die === d.id ? 'sel ' : '') + (S.lock === d.id ? 'locked' : ''))).join('') || '<span class="muted">Empty</span>'}</div>
-        <p class="muted">${mine ? (me.placed ? 'Die placed. Use a tool or end your turn.' : ui.tool ? TOOL_HELP[ui.tool] : 'Pick a die, then click a cell in your window.') : (cur.bot ? esc(cur.name) + ' is thinking…' : 'Waiting for ' + esc(cur.name) + '…')}${S.lock ? ' The gold-ringed die was changed and must be the one you draft.' : ''}</p>
+  <div class="board">
+    <section class="panel me-panel">
+      <h3>Draft pool</h3>
+      <div class="pool">${S.pool.map((d) => dieHtml(d, `data-die="${d.id}"`, (ui.die === d.id ? 'sel ' : '') + (S.lock === d.id ? 'locked' : ''))).join('') || '<span class="muted">Empty</span>'}</div>
+      <p class="muted hint">${hint}${S.lock ? ' The gold-ringed die was changed and must be the one you draft.' : ''}</p>
+      <div class="me-head"><h3>${esc(me.name)} · ${esc(pat.name)}</h3></div>
+      ${windowHtml(pat, me.window, { clickable, from: ui.from, risk: t.risk, mine: true, movable: mine && moving, cls: 'me-window' })}
+      <div class="me-stats"><span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span><span>Secret ${secretHtml(me)} · <b>${S.secretScore}</b> pts</span></div>
+      <div class="prefs">
+        <label class="toggle"><input type="checkbox" id="assist" ${prefs.assist ? 'checked' : ''}><span></span> Assistant <span class="muted">(red = would leave a square unfillable)</span></label>
+        <label>Place by <select id="placemode"><option value="both" ${prefs.place === 'both' ? 'selected' : ''}>Click or drag</option><option value="click" ${prefs.place === 'click' ? 'selected' : ''}>Click only</option><option value="drag" ${prefs.place === 'drag' ? 'selected' : ''}>Drag only</option></select></label>
       </div>
-      <div class="panel" style="text-align:center">
-        <h3>${esc(me.name)} · ${esc(me.pattern.name)}</h3>
-        ${windowHtml(me.pattern, me.window, { clickable, from: ui.from })}
-        <p class="muted">Favor <span class="favor">${dots(me.favor) || '0'}</span> · Secret color ${secretHtml(me)}</p>
-        <p class="legend">First die on an edge. Later dice must touch a placed die (diagonals count). Same color or value can never sit side by side.</p>
-      </div>
-    </div>
-    <div class="stack">
-      <div class="panel"><h3>Other windows</h3><div class="others">${S.players.map((p, i) => i === S.you ? '' : `<div class="other ${S.current === i ? 'active' : ''}"><div class="nm">${esc(p.name)} <span class="favor">${dots(p.favor)}</span> ${p.connected ? '' : '<span class="off">offline</span>'}</div>${windowHtml(p.pattern, p.window, { small: true })}<div class="muted">${esc(p.pattern.name)}</div></div>`).join('') || '<span class="muted">Solo game</span>'}</div></div>
-      <div class="panel"><h3>Tools</h3><div class="cards">${S.tools.map((t) => `
-        <div class="card tool ${ui.tool === t.id ? 'armed' : ''}"><div><b>${esc(t.name)}</b> <span class="favor">${dots(t.cost)}</span><div class="muted">${esc(t.text)}</div></div>
-        <div>${mine && ui.tool === t.id ? toolButtons(t.id) : `<button data-tool="${t.id}" ${!mine || me.toolUsed || me.favor < t.cost ? 'disabled' : ''}>Use</button>`}</div></div>`).join('')}</div></div>
-      <div class="panel"><h3>Public objectives</h3><div class="cards">${S.objectives.map((o) => `<div class="card"><b>${esc(o.name)}</b> · ${esc(o.pts)}<div class="muted">${esc(o.text)}</div></div>`).join('')}</div></div>
-      <div class="panel"><h3>Round track</h3><div class="track">${S.track.map((r, ri) => `<div class="slot">${ri + 1}${r.map((d) => dieHtml(d, `data-tr="${ri}" data-trd="${d.id}"`, ui.trackDie && ui.trackDie.id === d.id ? 'sel' : '')).join('')}</div>`).join('') || '<span class="muted">Leftover dice land here each round.</span>'}</div></div>
-      <div class="panel"><h3>Log</h3><div class="log">${S.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></div>
-    </div>
-  </div>`;
+    </section>
+    <section class="panel opp-panel">
+      <h3>Opponents</h3>
+      <div class="opps">${opp.map(([p, i]) => `<div class="opp ${S.current === i ? 'active' : ''}" data-zoom="${i}" title="Click to view full size">
+        <div class="nm">${esc(p.name)} <span class="favor">${dots(p.favor)}</span> ${p.connected ? '' : '<span class="off">offline</span>'}</div>
+        ${windowHtml(p.pattern, p.window, { cls: 'opp-window' })}<div class="muted">${esc(p.pattern.name)}</div></div>`).join('') || '<span class="muted">Solo game</span>'}</div>
+    </section>
+  </div>
+  <div class="cardrow">
+    <section class="panel"><h3>Public objectives</h3><div class="gcards">${S.objectives.map((o) => `
+      <div class="gcardx obj"><div class="art">${(ART[o.id] || (() => ''))()}</div>
+        <div class="ctitle">${esc(o.name)}</div><div class="cpts">${esc(o.pts)}</div><div class="ctext">${esc(o.text)}</div>
+        <div class="cmine">You: <b>${o.mine}</b></div></div>`).join('')}</div></section>
+    <section class="panel"><h3>Tools</h3><div class="gcards">${S.tools.map((tl) => `
+      <div class="gcardx tool ${ui.tool === tl.id ? 'armed' : ''} ${tl.used ? 'used' : ''}"><div class="art">${(ART[tl.id] || (() => ''))()}</div>
+        <div class="ctitle">${esc(tl.name)} <span class="favor" title="Favor cost">${dots(tl.cost)}</span></div><div class="ctext">${esc(tl.text)}</div>
+        <div class="cact">${mine && ui.tool === tl.id ? toolButtons(tl.id) : `<button data-tool="${tl.id}" ${!mine || me.toolUsed || me.favor < tl.cost ? 'disabled' : ''}>Use · ${tl.cost} favor</button>`}</div></div>`).join('')}</div></section>
+  </div>
+  <div class="cardrow small">
+    <section class="panel"><h3>Round track</h3><div class="track">${S.track.map((r, ri) => `<div class="slot">${ri + 1}${r.map((d) => dieHtml(d, `data-tr="${ri}" data-trd="${d.id}"`, ui.trackDie && ui.trackDie.id === d.id ? 'sel' : '')).join('')}</div>`).join('') || '<span class="muted">Leftover dice land here each round.</span>'}</div></section>
+    <section class="panel"><h3>Log</h3><div class="log">${S.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></section>
+  </div>
+  <div id="zoom" class="zoom" hidden></div>`;
   bindGame(me);
 }
 
@@ -312,10 +394,18 @@ function toolButtons(id) {
   return `${b} <button data-cancel>Cancel</button>`;
 }
 
+function placeOn(cell) {
+  if (ui.tool === 'leadKnife' || ui.tool === 'file') {
+    if (ui.from === null) { ui.from = cell; return render(); }
+    act({ type: 'tool', tool: ui.tool, from: ui.from, to: cell }); ui.tool = null; ui.from = null; return;
+  }
+  act({ type: 'place', dieId: ui.die, cell, tool: ui.tool === 'loose' ? 'loose' : undefined });
+  ui.tool = null;
+}
+
 function bindGame(me) {
-  const q = (sel, fn) => $app.querySelectorAll(sel).forEach((el) => (el.onclick = () => fn(el)));
+  const q = (sel, fn) => $app.querySelectorAll(sel).forEach((el) => (el.onclick = (e) => fn(el, e)));
   const pass = document.getElementById('pass'); if (pass) pass.onclick = () => act({ type: 'pass' });
-  q('[data-die]', (el) => { ui.die = +el.dataset.die; render(); });
   q('[data-trd]', (el) => { ui.trackDie = { round: +el.dataset.tr, id: +el.dataset.trd }; render(); });
   q('[data-tool]', (el) => { ui.tool = el.dataset.tool; ui.from = null; render(); });
   q('[data-cancel]', () => { ui.tool = null; ui.from = null; render(); });
@@ -327,15 +417,55 @@ function bindGame(me) {
     if (t === 'swapTrack') ui.die = ui.trackDie.id;
     ui.tool = null; ui.trackDie = null;
   });
-  q('[data-cell]', (el) => {
-    const cell = +el.dataset.cell;
-    if (ui.tool === 'leadKnife' || ui.tool === 'file') {
-      if (ui.from === null) { ui.from = cell; return render(); }
-      act({ type: 'tool', tool: ui.tool, from: ui.from, to: cell }); ui.tool = null; ui.from = null; return;
-    }
-    act({ type: 'place', dieId: ui.die, cell, tool: ui.tool === 'loose' ? 'loose' : undefined });
-    ui.tool = null;
+  if (prefs.place !== 'drag') q('[data-cell]', (el) => placeOn(+el.dataset.cell));
+  document.getElementById('assist').onchange = (e) => { prefs.assist = e.target.checked; localStorage.setItem('rz-assist', prefs.assist ? 'on' : 'off'); render(); };
+  document.getElementById('placemode').onchange = (e) => { prefs.place = e.target.value; localStorage.setItem('rz-place', prefs.place); render(); };
+  // Opponent windows: click to view full size.
+  q('[data-zoom]', (el) => {
+    const p = S.players[+el.dataset.zoom], z = document.getElementById('zoom');
+    z.innerHTML = `<div class="zoom-card panel"><h2>${esc(p.name)}</h2><div class="muted">${esc(p.pattern.name)} · Favor <span class="favor">${dots(p.favor) || '0'}</span></div>${windowHtml(p.pattern, p.window, { cls: 'me-window' })}<p class="muted">Click anywhere to close</p></div>`;
+    z.hidden = false; z.onclick = () => { z.hidden = true; };
   });
+  // Pool dice: click to choose, and/or drag onto the window.
+  $app.querySelectorAll('[data-die]').forEach((el) => {
+    el.onpointerdown = (e) => startDrag(e, el);
+  });
+}
+
+// ---------- Drag and drop (mouse and touch, via pointer events) ----------
+function startDrag(e, el) {
+  const id = +el.dataset.die, canClick = prefs.place !== 'drag', canDrag = prefs.place !== 'click' && S.current === S.you && !S.players[S.you].placed;
+  const x0 = e.clientX, y0 = e.clientY; let ghost = null, over = null;
+  const cellAt = (x, y) => { const c = document.elementFromPoint(x, y)?.closest('.me-window [data-idx]'); return c ? +c.dataset.idx : null; };
+  const mark = (i) => {
+    document.querySelectorAll('.me-window .cell.drop').forEach((c) => c.classList.remove('drop', 'nodrop'));
+    if (i === null) return;
+    const c = document.querySelector(`.me-window [data-idx="${i}"]`);
+    if (c) c.classList.add('drop', ui.targets && ui.targets.ok.has(i) ? 'okdrop' : 'nodrop');
+  };
+  const move = (m) => {
+    if (!canDrag) return;
+    if (!ghost && Math.hypot(m.clientX - x0, m.clientY - y0) > 6) {
+      if (ui.die !== id) { ui.die = id; render(); }
+      ghost = el.cloneNode(true); ghost.classList.add('ghost'); document.body.appendChild(ghost);
+    }
+    if (ghost) {
+      ghost.style.left = m.clientX + 'px'; ghost.style.top = m.clientY + 'px';
+      const i = cellAt(m.clientX, m.clientY); if (i !== over) { over = i; mark(i); }
+    }
+  };
+  const up = (u) => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    if (ghost) {
+      ghost.remove(); mark(null);
+      const i = cellAt(u.clientX, u.clientY);
+      if (i !== null) { if (ui.targets && ui.targets.ok.has(i)) placeOn(i); else toast('That die cannot go there'); }
+      return;
+    }
+    if (canClick || !canDrag) { ui.die = ui.die === id ? null : id; render(); }
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  e.preventDefault();
 }
 
 function renderEnd() {
