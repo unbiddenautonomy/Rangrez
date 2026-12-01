@@ -70,7 +70,7 @@ class Room {
           G.start(g);
         } else if (m.t === 'addBot') {
           if (seat !== 0) throw new Error('Only the host can add bots');
-          const level = ['easy', 'medium', 'hard'].includes(m.level) ? m.level : 'medium';
+          const level = Bots.LEVELS.includes(m.level) ? m.level : 'medium';
           G.addPlayer(g, this.seats.length, Bots.botName(g.players.map((p) => p.name), level));
           const bp = g.players[g.players.length - 1]; bp.bot = level; bp.connected = true;
           this.seats.push({ bot: level, socket: null });
@@ -172,19 +172,7 @@ class Room {
     this.clock = null;
       if (g.phase !== 'playing' || g.order[g.turn] !== pi) return;
       try {
-        for (const a of Bots.planTurn(g, pi, p.bot)) {
-          if (a.type === 'placeBest') {
-            const pat = g.patterns[p.pattern];
-            const b = Bots.bestPlacement(g, p, pat, g.lock ? g.pool.filter((d) => d.id === g.lock) : g.pool, p.bot);
-            if (b) G.act(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
-          } else if (a.type === 'placeRare') {
-            const b = Bots.bestRare(g, p, p.bot);
-            if (b) G.act(g, pi, { type: 'rare', dieId: b.d.id, cell: b.i });
-          } else if (a.type === 'placeBestReserve') {
-            const b = Bots.bestPlacement(g, p, g.patterns[p.pattern], p.reserve || [], p.bot);
-            if (b) G.act(g, pi, { type: 'place', from: 'reserve', dieId: b.d.id, cell: b.i });
-          } else G.act(g, pi, a);
-        }
+        Bots.takeTurn(g, pi, p.bot);
       } catch (e) { /* a bot move failed validation: just end its turn */ }
       try { G.act(g, pi, { type: 'pass' }); } catch {}
       await this.changed();

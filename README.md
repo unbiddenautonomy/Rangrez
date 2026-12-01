@@ -99,7 +99,16 @@ JSON format:
 
 ## Bots
 
-In the waiting room the host can add **Easy**, **Medium** or **Hard** bots, so you can play solo or fill empty seats. Easy places random legal dice. Medium protects restricted cells and favors its secret color. Hard also avoids moves that make cells unfillable, plays toward the public objectives and uses dice-changing tools. In simulated 3-player games Easy averages about 23 points, Medium about 44 and Hard about 50.
+In the waiting room the host can add **Easy**, **Medium**, **Hard** or **Expert** bots, so you can play solo or fill empty seats.
+
+- **Easy** places random legal dice and ignores tools, cards and abilities.
+- **Medium** protects restricted squares and favors its secret color. It uses free boosts simply: apprentice cards, Haste, and Ustad trades that clearly pay.
+- **Hard** also avoids moves that leave squares unfillable, plays toward the public objectives, uses dice-changing tools, and plans around its Ustad dice, Inspiration ability and apprentice cards.
+- **Expert** makes no random slips. It scores moves with the real end-of-game scoring, counts how many dice each empty square can still take, also weighs Recast and Time Pane, and picks the window that best fits its secret goal.
+
+In simulated 4-player games with one bot of each level, Easy averages about 22 points, Medium 44, Hard 51 and Expert 54, and Expert wins about 60% of games. With Ustad dice, Inspiration and Apprentices on, every level except Easy scores more, and Expert still beats Hard by about 3 points and wins about 60% of their head-to-head games.
+
+`node tools/botmatch.js [games] [levels] [modes]` plays bot-only games in memory and prints each level's average score, win rate and turn time, for example `node tools/botmatch.js 200 hard,expert masterwork,inspiration,apprentice`.
 
 ## Test
 
@@ -111,7 +120,7 @@ With a server running, `PORT=3000 npm test` (Node) or `HOST=localhost:8787 npm t
 - `server/patterns.js`: the 64 built-in window patterns
 - `server/room.js`: one room's players, seats, messages, bot turns and turn clock, shared by both servers
 - `server/accounts.js`: accounts, password hashing (PBKDF2), login sessions and game lists
-- `server/bots.js`: Easy, Medium and Hard bots
+- `server/bots.js`: Easy, Medium, Hard and Expert bots
 - `server/index.js`: Node server
 - `worker/index.js`: Cloudflare Worker and Durable Objects
 - `public/`: the browser app
