@@ -447,3 +447,10 @@ h3 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .flo-chip .art-grid { gap: 1px; } .flo-chip .mini { width: 8px; height: 8px; }
 .flo-chip { --m: 8px; }
 label.gcardx.flo { cursor: pointer; }
+/* tool diagrams: a die sitting on a square whose restriction still shows */
+.artpane { position: relative; width: 46px; height: 46px; border-radius: 7px; flex: none; margin-right: 8px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .3); }
+.artpane.ap-R { background: var(--R); }
+.artpane.ap-v { background: var(--pane-num); }
+.artpane > .die { position: absolute; --cell: 30px !important; right: -8px; bottom: -8px; }
+.artpane > .die.artdie { left: 2px; top: 2px; right: auto; bottom: auto; --cell: 28px !important; background: transparent !important; box-shadow: none !important; opacity: .6; }
+.art-ok { color: #3fbf7f; font-weight: 800; font-size: 18px; margin-left: 2px; }
