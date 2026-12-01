@@ -63,6 +63,7 @@ function resetUi() { ui = { die: null, tool: null, from: null, trackDie: null, k
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
 
 function dieHtml(d, attrs = '', cls = '') {
+  if (d.broken) return `<div class="die broken ${cls}" ${attrs} title="Broken square">✕</div>`;
   if (d.sym) return `<div class="die d-O ustad ${cls}" ${attrs} title="Ustad die">${USTAD_DIRS[d.sym].map((k) => `<b class="arr a${(k + (d.rot || 0)) % 4}"></b>`).join('')}<span class="uglyph">${USTAD_GLYPH[d.sym]}</span></div>`;
   const on = PIPS[d.value];
   return `<div class="die d-${d.color} ${cls}" data-v="${d.value}" ${attrs} title="${COLOR_NAMES[d.color]} ${d.value}">${[...Array(9)].map((_, i) => `<i class="${on.includes(i) ? 'on' : ''}"></i>`).join('')}</div>`;
@@ -302,7 +303,7 @@ const reqOf = (pat, i) => { const ch = pat.rows[Math.floor(i / COLS)][i % COLS];
 function legal(win, pat, d, i, o = {}) {
   if (win[i]) return false;
   const empty = win.every((x) => !x), r = Math.floor(i / COLS), c = i % COLS;
-  if (empty) { if (!(r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1)) return false; }
+  if (empty) { if (!(r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1) && !(S && S.active && S.active.includes('karigar'))) return false; }
   else if (o.noAdj) { if (nbAll(i).some((j) => win[j])) return false; }
   else if (!nbAll(i).some((j) => win[j])) return false;
   const q = reqOf(pat, i);
@@ -422,8 +423,12 @@ function renderGame() {
   else if (mine && mDie && !me.placed) t = targetsFor(me.window, pat, mDie, { ignoreValue: true });
   else if (mine && sel && fromRare) { if (!hasRare) { t = targetsFor(me.window, pat, sel); for (const i of [...t.ok]) if (RARE_COST[S.rareBoard.id](me.window, i) > me.favor) t.ok.delete(i); } }
   else if (mine && sel && !grayTool && (fromRes ? !me.placedReserve : !me.placed || haste || flags.extraDraft)) t = targetsFor(me.window, pat, sel, { noAdj: !fromRes && ui.tool === 'loose' && me.window.some(Boolean), ignoreValue: !fromRes && (ui.insp === 'insight' || flags.ignoreValue), ignoreColor: !fromRes && (ui.insp === 'colorist' || flags.ignoreColor) });
+  // Karigar: a pool die that fits nowhere may break any empty square.
+  const karigar = S.active.includes('karigar');
+  const breaking = karigar && mine && sel && !fromRes && !fromRare && !mDie && !me.placed && !ui.tool && t.ok.size === 0;
+  ui.breaking = breaking;
   ui.targets = t;
-  const clickable = (i, d) => mine && (grayTool ? !!(d && d.color === 'S') : moving ? (ui.from === null ? !!d : t.ok.has(i)) : t.ok.has(i));
+  const clickable = (i, d) => mine && (breaking ? !d : grayTool ? !!(d && d.color === 'S') : moving ? (ui.from === null ? !!d : t.ok.has(i)) : t.ok.has(i));
   const orderNames = S.order.map((pi, k) => `<span class="${k === S.turn ? 'now' : k < S.turn ? 'done' : ''}">${esc(S.players[pi].name)}</span>`).join('<span class="arrow">›</span>');
   const hint = mine ? (turnDone ? 'Dice placed. Use a tool or end your turn.' : duel && doneDraft ? 'Drafted die placed. You can still place one die from your reserve.' : duel && me.placedReserve ? 'Reserve die placed. You can still draft one die from the pool.' : me.placed ? 'Die placed. Use a tool or end your turn.' : ui.tool ? TOOL_HELP[ui.tool] : prefs.place === 'drag' ? 'Drag a die onto your window.' : prefs.place === 'click' ? 'Click a die, then a lit square.' : 'Click a die then a lit square, or drag it onto your window.') : (cur.bot ? esc(cur.name) + ' is thinking…' : 'Waiting for ' + esc(cur.name) + '…');
   const opp = S.players.map((p, i) => [p, i]).filter(([, i]) => i !== S.you);
@@ -439,11 +444,12 @@ function renderGame() {
       <div class="pool">${S.pool.map((d) => dieHtml(d, `data-die="${d.id}"`, (ui.die === d.id ? 'sel ' : '') + (S.lock === d.id ? 'locked' : ''))).join('') || '<span class="muted">Empty</span>'}</div>
       ${duel ? `<h3>Your reserve <span class="muted">(one a turn${me.placedReserve ? ', placed' : ''})</span></h3>
       <div class="pool reserve ${me.placedReserve && !RES_TOOLS.includes(ui.tool) ? 'spent' : ''}">${reserve.map((d) => dieHtml(d, `data-die="${d.id}"`, ui.die === d.id || ui.resSel.has(d.id) ? 'sel' : '')).join('') || '<span class="muted">Empty</span>'}</div>` : ''}
+      ${breaking ? '<p class="why">This die fits nowhere in your window. Click any empty square to break it with this die (−1 at the end), or pick another die.</p>' : ''}
       <p class="muted hint">${hint}${S.lock ? ' The gold-ringed die was changed and must be the one you draft.' : ''}</p>
       <div class="me-head"><h3>${esc(me.name)} · ${esc(pat.name)}</h3></div>
       ${windowHtml(pat, me.window, { clickable, from: ui.from, risk: t.risk, mine: true, movable: mine && moving, cls: 'me-window', focal: me.focal && me.focal.cells, app: me.appCells, appDone: me.appCovered, ustadMet: me.ustadMet })}
       ${mDie && mine ? `<div class="ustad-place">Placing ${dieHtml(mDie)} <button id="urot">Rotate ⟳</button> <button id="ucancel">Cancel</button> <span class="muted">then click a lit square</span></div>` : ''}
-      <div class="me-stats"><span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span><span>${me.focal ? 'Focal' : 'Secret'} ${secretHtml(me)} · <b>${S.secretScore}</b> pts</span></div>
+      <div class="me-stats">${me.toolLeft ? '' : `<span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span>`}<span>${me.focal ? 'Focal' : 'Secret'} ${secretHtml(me)} · <b>${S.secretScore}</b> pts</span></div>
       ${me.insp ? `<div class="insp ${me.insp.used ? 'used' : ''} ${ui.insp === me.insp.id ? 'armed' : ''}"><b>✦ ${esc(me.insp.name)}</b> <span class="muted">${esc(me.insp.text)}${me.insp.used ? (me.insp.per === 'round' ? ' (used this round)' : ' (used)') : ''}</span>
         ${mine && !me.insp.used ? (['luck', 'barter'].includes(me.insp.id) ? `<button data-inspire="${me.insp.id}">Use</button>` : `<button data-insparm="${me.insp.id}">${ui.insp === me.insp.id ? 'Cancel' : 'Use on my next placement'}</button>`) : ''}</div>` : ''}
       ${me.appOffer ? `<div class="appoffer"><b>Apprentice card!</b> Keep one${S.appDiscardTop ? ', or take the face-up discard' : ''}:
@@ -498,8 +504,8 @@ function renderGame() {
         <div class="cmine">You: <b>${o.mine}</b></div></div>`).join('')}</div></section>
     <section class="panel"><h3>Tools</h3><div class="gcards">${S.tools.map((tl) => `
       <div class="gcardx tool ${ui.tool === tl.id ? 'armed' : ''} ${tl.used ? 'used' : ''}"><div class="art">${(ART[tl.id] || (() => ''))()}</div>
-        <div class="ctitle">${esc(tl.name)} <span class="favor" title="Favor cost">${dots(tl.cost)}</span></div><div class="ctext">${esc(tl.text)}</div>
-        <div class="cact">${tl.gone ? '<span class="muted">Used up</span>' : mine && ui.tool === tl.id ? toolButtons(tl.id) : (S.oldMaster ? `<button data-tool="${tl.id}" data-pay="1" ${!mine || me.toolUsed || !S.pool.some((d) => d.color === tl.color) ? 'disabled' : ''}>Pay a <span class="secret" style="background:var(--${tl.color})"></span> die</button> ` : '') + (!S.oldMaster || me.favor ? `<button data-tool="${tl.id}" ${!mine || me.toolUsed || me.favor < tl.cost ? 'disabled' : ''}>Use · ${tl.cost} favor</button>` : '')}</div></div>`).join('')}</div></section>
+        <div class="ctitle">${esc(tl.name)} ${me.toolLeft ? '' : `<span class="favor" title="Favor cost">${dots(tl.cost)}</span>`}</div><div class="ctext">${esc(tl.text)}</div>
+        <div class="cact">${tl.gone ? '<span class="muted">Used up</span>' : mine && ui.tool === tl.id ? toolButtons(tl.id) : (S.oldMaster ? `<button data-tool="${tl.id}" data-pay="1" ${!mine || me.toolUsed || !S.pool.some((d) => d.color === tl.color) ? 'disabled' : ''}>Pay a <span class="secret" style="background:var(--${tl.color})"></span> die</button> ` : '') + (me.toolLeft ? `<button data-tool="${tl.id}" ${!mine || me.toolUsed || !me.toolLeft[tl.id] ? 'disabled' : ''}>Use · ${me.toolLeft[tl.id] || 0} left</button>` : !S.oldMaster || me.favor ? `<button data-tool="${tl.id}" ${!mine || me.toolUsed || me.favor < tl.cost ? 'disabled' : ''}>Use · ${tl.cost} favor</button>` : '')}</div></div>`).join('')}</div></section>
   </div>
   <div class="cardrow small">
     <section class="panel"><h3>Round track</h3><div class="track">${S.track.map((r, ri) => `<div class="slot">${ri + 1}${r.map((d) => dieHtml(d, `data-tr="${ri}" data-trd="${d.id}"`, ui.trackDie && ui.trackDie.id === d.id ? 'sel' : '')).join('')}</div>`).join('') || '<span class="muted">Leftover dice land here each round.</span>'}</div></section>
@@ -518,6 +524,7 @@ function toolButtons(id) {
 }
 
 function placeOn(cell) {
+  if (ui.breaking) { act({ type: 'break', dieId: ui.die, cell }); ui.die = null; return; }
   if (ui.master) { act({ type: 'master', dieId: ui.die, slot: ui.master.slot, entry: ui.master.entry, rot: ui.rot || 0, cell }); ui.master = null; ui.rot = 0; ui.die = null; return; }
   if (WIN_GRAY_TOOLS.includes(ui.tool)) { ui.from = cell; return render(); }
   if (S.rare.some((d) => d.id === ui.die)) { act({ type: 'rare', dieId: ui.die, cell }); ui.die = null; return; }
@@ -637,20 +644,27 @@ function renderEnd() {
   const objs = S.objectives;
   $app.innerHTML = `<div class="panel">
     <h2>${S.oldMaster ? (S.oldMaster.won ? `You beat the Old Master, ${S.results[0].total} to ${S.oldMaster.target}!` : `The Old Master wins, ${S.oldMaster.target} to ${S.results[0].total}.`) : `${esc(S.results[0].name)} wins!`}</h2>
-    <table><tr><th>Player</th>${objs.map((o) => `<th>${esc(o.name)}</th>`).join('')}${(S.rivals || []).map((r) => `<th>${esc(r.name)}</th>`).join('')}${S.pioneers.length ? '<th>Pioneer</th>' : ''}${S.active.includes('flourish') ? '<th>Flourish</th>' : ''}${S.active.includes('masterwork') ? '<th>Ustad</th>' : ''}${S.active.includes('apprentice') ? '<th>Apprentice</th>' : ''}${S.active.includes('neighbors') ? '<th>Neighbors</th>' : ''}<th>${S.active.includes('focal') ? 'Focal points' : 'Secret color'}</th><th>Favor</th><th>Empty</th><th>Total</th></tr>
-    ${S.results.map((r) => `<tr><td>${esc(r.name)}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}${S.active.includes('masterwork') ? `<td>${r.ustad}</td>` : ''}${S.active.includes('apprentice') ? `<td>${r.app}</td>` : ''}${S.active.includes('neighbors') ? `<td>${r.nbr}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
+    <table><tr><th>Player</th>${objs.map((o) => `<th>${esc(o.name)}</th>`).join('')}${(S.rivals || []).map((r) => `<th>${esc(r.name)}</th>`).join('')}${S.pioneers.length ? '<th>Pioneer</th>' : ''}${S.active.includes('flourish') ? '<th>Flourish</th>' : ''}${S.active.includes('masterwork') ? '<th>Ustad</th>' : ''}${S.active.includes('apprentice') ? '<th>Apprentice</th>' : ''}${S.active.includes('neighbors') ? '<th>Neighbors</th>' : ''}${S.active.includes('karigar') ? '<th>Unused tools</th>' : ''}<th>${S.active.includes('focal') ? 'Focal points' : 'Secret color'}</th><th>Favor</th><th>Empty</th><th>Total</th></tr>
+    ${S.results.map((r) => `<tr><td>${esc(r.name)}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}${S.active.includes('masterwork') ? `<td>${r.ustad}</td>` : ''}${S.active.includes('apprentice') ? `<td>${r.app}</td>` : ''}${S.active.includes('neighbors') ? `<td>${r.nbr}</td>` : ''}${S.active.includes('karigar') ? `<td>${r.tools}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
     <div class="others" style="margin-top:16px">${S.players.map((p) => `<div class="other"><div class="nm">${esc(p.name)}</div>${windowHtml(p.pattern, p.window, { small: true })}</div>`).join('')}</div>
     <p><button id="again">Back to start</button></p>
   </div>`;
   document.getElementById('again').onclick = () => leaveRoom();
 }
 
-// Light / dark theme, remembered on this device.
+// Theme, remembered on this device. Picking a theme also switches to its default
+// colors and dice; both can still be changed independently afterwards.
+const THEME_DEFAULTS = { dark: ['heritage', 'classic'], light: ['heritage', 'classic'], pottery: ['heritage', 'classic'], atelier: ['heritage', 'glass'], og: ['og', 'glass'] };
 {
-  const btn = document.getElementById('theme');
-  const show = () => { const t = document.documentElement.dataset.theme; btn.textContent = t === 'light' ? '☾' : '☀'; btn.title = t === 'light' ? 'Switch to dark' : 'Switch to light'; };
-  btn.onclick = () => { const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = t; localStorage.setItem('rz-theme', t); show(); };
-  show();
+  const sel = document.getElementById('theme');
+  sel.value = document.documentElement.dataset.theme;
+  if (!sel.value) { sel.value = 'dark'; document.documentElement.dataset.theme = 'dark'; }
+  sel.onchange = () => {
+    const t = sel.value; document.documentElement.dataset.theme = t; localStorage.setItem('rz-theme', t);
+    const [pal, skin] = THEME_DEFAULTS[t] || THEME_DEFAULTS.dark;
+    const ps = document.getElementById('palette'), ss = document.getElementById('skin');
+    ps.value = pal; ps.onchange(); ss.value = skin; ss.onchange();
+  };
 }
 
 // Dice color set, remembered on this device.
