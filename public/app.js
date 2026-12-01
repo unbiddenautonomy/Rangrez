@@ -5,7 +5,7 @@ const $app = document.getElementById('app');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let ws, S = null, code = null, isHost = false;
-let ui = { die: null, tool: null, from: null, trackDie: null };
+let ui = { die: null, tool: null, from: null, trackDie: null, keep: new Set() };
 let ME = null, myGames = [], clockSkew = 0; // logged-in user, their games, server-minus-local clock
 const api = async (path, method = 'GET', body) => {
   const r = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -56,7 +56,7 @@ async function createRoom() {
 }
 const send = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
 const act = (action) => send({ t: 'act', action });
-function resetUi() { ui = { die: null, tool: null, from: null, trackDie: null }; }
+function resetUi() { ui = { die: null, tool: null, from: null, trackDie: null, keep: new Set() }; }
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
 
 function dieHtml(d, attrs = '', cls = '') {
@@ -71,7 +71,8 @@ function windowHtml(pattern, win, opts = {}) {
     const d = win && win[i];
     const click = opts.clickable && opts.clickable(i, d);
     const risk = opts.risk && opts.risk.has(i);
-    h += `<div class="cell ${cls} ${click ? 'clickable' : ''} ${risk ? 'risk' : ''} ${opts.from === i ? 'from' : ''}" ${click ? `data-cell="${i}"` : ''} ${opts.mine ? `data-idx="${i}"` : ''}>`;
+    const focal = opts.focal && opts.focal.includes(i);
+    h += `<div class="cell ${cls} ${focal ? 'focal' : ''} ${click ? 'clickable' : ''} ${risk ? 'risk' : ''} ${opts.from === i ? 'from' : ''}" ${click ? `data-cell="${i}"` : ''} ${opts.mine ? `data-idx="${i}"` : ''}>`;
     if (d) h += dieHtml(d, opts.mine && opts.movable ? `data-wdie="${i}"` : '');
     else if (/[1-6]/.test(req)) h += dieHtml({ color: 'X', value: +req });
     h += '</div>';
@@ -226,6 +227,10 @@ function renderLobby() {
     <p class="muted">Share the code <span class="code">${code}</span> or the link. Players on any device can join until the host starts. Everyone needs an account.</p>
     <ul class="players">${S.players.map((p, i) => `<li>${esc(p.name)} ${i === 0 ? '<span class="muted">(host)</span>' : ''} ${p.bot ? '<span class="muted">bot</span>' : ''} ${p.connected ? '' : '<span class="off">offline</span>'} ${isHost && p.bot ? `<button data-rmbot="${i}">Remove</button>` : ''}</li>`).join('')}</ul>
     ${isHost && S.players.length < 4 ? `<p>Add a bot: <button data-addbot="easy">Easy</button> <button data-addbot="medium">Medium</button> <button data-addbot="hard">Hard</button></p><p class="muted">Play solo against bots, or fill empty seats while friends join.</p>` : ''}
+    <div class="modes"><h3>Game modes <span class="muted">${isHost ? '(mix any you like)' : '(the host picks)'}</span></h3>
+    ${S.modules.map((m) => `<label class="mode ${m.disabled ? 'unavail' : ''}" ${m.disabled ? `title="${esc(m.disabled)}"` : ''}>
+      <input type="checkbox" data-module="${m.id}" ${m.checked && !m.disabled ? 'checked' : ''} ${!isHost || m.disabled ? 'disabled' : ''}>
+      <span><b>${esc(m.name)}</b><span class="mtext">${esc(m.text)}</span>${m.disabled ? `<span class="why">Unavailable: ${esc(m.disabled)}</span>` : ''}</span></label>`).join('')}</div>
     <p>Turn timer: ${isHost ? `<select id="mode"><option value="untimed" ${S.mode === 'untimed' ? 'selected' : ''}>No timer (play over days)</option><option value="timed" ${S.mode === 'timed' ? 'selected' : ''}>2 minutes per turn</option></select>` : `<b>${S.mode === 'timed' ? '2 minutes per turn' : 'No timer'}</b>`}</p>
     <p>Window patterns: ${isHost ? `<select id="pset">${[['original', 'Rangrez originals'], ['custom', 'My custom patterns'], ['both', 'Both']].map(([v, l]) => `<option value="${v}" ${S.patternSet === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : `<b>${{ original: 'Rangrez originals', custom: 'Custom patterns', both: 'Originals + custom' }[S.patternSet]}</b>`}</p>
     ${isHost ? `<button class="primary" id="start">Start game (${S.players.length} player${S.players.length > 1 ? 's' : ''})</button>` : '<p class="muted">Waiting for the host to start…</p>'}
@@ -235,24 +240,35 @@ function renderLobby() {
     document.getElementById('start').onclick = () => send({ t: 'start' });
     document.getElementById('pset').onchange = (e) => send({ t: 'options', patternSet: e.target.value });
     document.getElementById('mode').onchange = (e) => send({ t: 'options', mode: e.target.value });
+    $app.querySelectorAll('[data-module]').forEach((el) => (el.onchange = () => send({ t: 'options', modules: { [el.dataset.module]: el.checked } })));
     $app.querySelectorAll('[data-addbot]').forEach((el) => (el.onclick = () => send({ t: 'addBot', level: el.dataset.addbot })));
     $app.querySelectorAll('[data-rmbot]').forEach((el) => (el.onclick = () => send({ t: 'removeBot', seat: +el.dataset.rmbot })));
   }
   document.getElementById('leave').onclick = () => send({ t: 'leave' });
 }
 
-function secretHtml(p) { return p.secret ? `<span class="secret" style="background:var(--${p.secret})"></span> ${COLOR_NAMES[p.secret]}` : '?'; }
+function secretHtml(p) {
+  if (p.focal) return `<span class="focalmini">${mini([...Array(20)].map((_, i) => (p.focal.cells.includes(i) ? 'Y' : '.')))}</span> ${esc(p.focal.name)}`;
+  return p.secret ? `<span class="secret" style="background:var(--${p.secret})"></span> ${COLOR_NAMES[p.secret]}` : '?';
+}
+// A flourish card: its two-color shape drawn with two sample colors.
+function flourishArt(f) { const W = f.shape[0].length; return `<div class="art-grid" style="grid-template-columns:repeat(${W},var(--m,15px))">${mini(f.shape.join('').split('').map((k) => (k === 'a' ? 'B' : k === 'b' ? 'Y' : '.')))}</div>`; }
 
 function renderChoosing() {
   const me = S.players[S.you];
   $app.innerHTML = `<div class="panel">
     <h2>Choose your window</h2>
-    <p class="muted">Your secret color is ${secretHtml(me)}: at the end you score the total pips of that color. Harder windows have more restrictions and give more favor tokens (●) for tools.</p>
+    <p class="muted">${me.focal ? `Your focal points are ${secretHtml(me)}: at the end you score the pips of every die on those 5 squares.` : `Your secret color is ${secretHtml(me)}: at the end you score the total pips of that color.`} Harder windows have more restrictions and give more favor tokens (●) for tools.</p>
+    ${!me.ready && me.flourishOffer.length ? `<h3>Flourish patterns <span class="muted">(tick the ones to keep before you pick a window)</span></h3>
+    <p class="muted">Each kept pattern gives +1 favor now. At the end it scores its points if the shape appears anywhere in your window as shown (any two different colors, one per letter), and costs those points if not.</p>
+    <div class="gcards flo-offer">${me.flourishOffer.map((f) => `<label class="gcardx flo ${ui.keep.has(f.id) ? 'armed' : ''}"><div class="art">${flourishArt(f)}</div><div class="ctitle">${esc(f.name)}</div><div class="cpts">±${f.pts}</div>
+      <div class="cact"><input type="checkbox" data-keep="${f.id}" ${ui.keep.has(f.id) ? 'checked' : ''}> Keep</div></label>`).join('')}</div>` : ''}
     ${me.ready ? `<p>You chose <b>${esc(me.pattern.name)}</b>. Waiting for: ${S.players.filter((p) => !p.ready).map((p) => esc(p.name)).join(', ')}</p>` : `
     <div class="patterns">${me.choices.map((p) => `<div class="pchoice" data-pid="${p.id}">${windowHtml(p, null)}<div class="pn">${esc(p.name)}</div><div class="dots">${dots(p.difficulty)}</div><div class="muted">Difficulty ${p.difficulty}</div></div>`).join('')}</div>`}
     <p class="legend">Tinted cells need that color. Faded dice need that value. Open cells take anything.</p>
   </div>`;
-  $app.querySelectorAll('[data-pid]').forEach((el) => (el.onclick = () => send({ t: 'choose', patternId: el.dataset.pid })));
+  $app.querySelectorAll('[data-keep]').forEach((el) => (el.onchange = () => { el.checked ? ui.keep.add(el.dataset.keep) : ui.keep.delete(el.dataset.keep); render(); }));
+  $app.querySelectorAll('[data-pid]').forEach((el) => (el.onclick = () => send({ t: 'choose', patternId: el.dataset.pid, keepFlourish: [...ui.keep] })));
 }
 
 const TOOL_HELP = {
@@ -327,35 +343,58 @@ const ART = {
   file: () => `<div class="art-row"><div class="art-grid">${mini(['.', '.', '.', '.', 'G', '.', '.', '.', '.'])}</div><span class="art-sym">⤳</span><span class="art-note"><span class="strike">number</span></span></div>`,
   swapTrack: () => `<div class="art-row">${cd('P', 4)}<span class="art-sym">⇄</span><span class="art-track">${cd('G', 1)}</span></div>`,
   stir: () => `<div class="art-row">${cd('R', 1)}${cd('G', 6)}${cd('B', 3)}<span class="art-sym">↻</span></div>`,
+  blazing: () => `<div class="art-row">${nd(6)}${nd(5)}${nd(6)}<span class="art-sym">›</span>${nd(2)}${nd(3)}</div>`,
+  heart: () => `<div class="art-grid art-grid5">${mini(['.', '.', '.', '.', '.', '.', 'Y', 'R', 'B', '.', '.', 'G', 'P', 'Y', '.', '.', '.', '.', '.', '.'])}</div>`,
+  border: () => `<div class="art-grid art-grid5">${mini(['Y', '.', 'R', '.', 'B', '.', '.', '.', '.', '.', '.', '.', '.', '.', '.', 'G', '.', '.', '.', 'P'])}</div><span class="art-note">5 · 6</span>`,
+  moonlit: () => `<div class="art-row">${nd(1)}${nd(2)}${nd(1)}<span class="art-sym">›</span>${nd(2)}</div>`,
+  longThread: () => `<div class="art-grid">${mini(['B', '.', '.', '.', 'B', '.', '.', '.', 'B'])}</div>`,
+  evenWeave: () => `<div class="art-row">${nd(2)}${nd(4)}${nd(6)}<span class="art-sym">›</span>${nd(4)}</div>`,
+  mirrorValues: () => `<div class="art-row">${nd(4)}${nd(2)}<span class="art-sym">|</span>${nd(2)}${nd(4)}</div>`,
+  mirrorColors: () => `<div class="art-row">${mini(['G', 'P'])}<span class="art-sym">|</span>${mini(['P', 'G'])}</div>`,
+  echoColors: () => `<div class="art-col">${mini(['R', '.', 'R'])}</div>`,
+  pio_upper: () => `<div class="art-grid art-grid5">${mini(['R', 'Y', 'G', 'B', 'P', 'B', 'P', 'R', 'Y', 'G', '.', '.', '.', '.', '.', '.', '.', '.', '.', '.'])}</div>`,
+  pio_frame: () => `<div class="art-grid art-grid5">${mini(['R', 'Y', 'G', 'B', 'P', 'B', '.', '.', '.', 'R', 'Y', '.', '.', '.', 'G', 'G', 'P', 'R', 'Y', 'B'])}</div>`,
+  pio_block: () => `<div class="art-grid">${mini(['R', 'Y', 'G', 'B', 'P', 'R', 'G', 'R', 'Y'])}</div>`,
+  pio_rainbowRow: () => `<div class="art-row">${mini(['R', 'Y', 'G', 'B', 'P'])}</div>`,
+  pio_sixSteps: () => `<div class="art-row">${[1, 2, 3, 4, 5, 6].map(nd).join('')}</div>`,
+  pio_corners: () => `<div class="art-grid art-grid5">${mini(['Y', '.', '.', '.', 'Y', '.', '.', '.', '.', '.', '.', '.', '.', '.', '.', 'Y', '.', '.', '.', 'Y'])}</div>`,
+  pio_tallColumn: () => `<div class="art-col">${[6, 3, 1, 4].map(nd).join('')}</div>`,
+  pio_everyDye: () => `<div class="art-row">${mini(['R', 'Y', 'G', 'B', 'P'])}</div>`,
   loose: () => `<div class="art-grid">${mini(['B', '.', '.', '.', '.', '.', '.', '.', 'Y'])}</div>`,
 };
 
 function renderGame() {
   const me = S.players[S.you], mine = S.current === S.you, cur = S.players[S.current];
   const pat = me.pattern, moving = ui.tool === 'leadKnife' || ui.tool === 'file';
-  const sel = ui.die !== null ? S.pool.find((d) => d.id === ui.die) : null;
+  const duel = S.active.includes('reserve'), reserve = me.reserve || [];
+  const fromRes = ui.die !== null && reserve.some((d) => d.id === ui.die);
+  const sel = ui.die !== null ? (S.pool.find((d) => d.id === ui.die) || reserve.find((d) => d.id === ui.die)) : null;
+  const doneDraft = me.placed, doneRes = !duel || me.placedReserve || !reserve.length, turnDone = doneDraft && doneRes;
   let t = { ok: new Set(), risk: new Set() };
   if (mine && moving && ui.from !== null) { const w = me.window.slice(); const d = w[ui.from]; w[ui.from] = null; t = targetsFor(w, pat, d, ui.tool === 'leadKnife' ? { ignoreColor: true } : { ignoreValue: true }); }
-  else if (mine && !me.placed && sel) t = targetsFor(me.window, pat, sel, { noAdj: ui.tool === 'loose' && me.window.some(Boolean) });
+  else if (mine && sel && (fromRes ? !me.placedReserve : !me.placed)) t = targetsFor(me.window, pat, sel, { noAdj: !fromRes && ui.tool === 'loose' && me.window.some(Boolean) });
   ui.targets = t;
-  const clickable = (i, d) => mine && (moving ? (ui.from === null ? !!d : t.ok.has(i)) : (!me.placed && t.ok.has(i)));
+  const clickable = (i, d) => mine && (moving ? (ui.from === null ? !!d : t.ok.has(i)) : t.ok.has(i));
   const orderNames = S.order.map((pi, k) => `<span class="${k === S.turn ? 'now' : k < S.turn ? 'done' : ''}">${esc(S.players[pi].name)}</span>`).join('<span class="arrow">›</span>');
-  const hint = mine ? (me.placed ? 'Die placed. Use a tool or end your turn.' : ui.tool ? TOOL_HELP[ui.tool] : prefs.place === 'drag' ? 'Drag a die onto your window.' : prefs.place === 'click' ? 'Click a die, then a lit square.' : 'Click a die then a lit square, or drag it onto your window.') : (cur.bot ? esc(cur.name) + ' is thinking…' : 'Waiting for ' + esc(cur.name) + '…');
+  const hint = mine ? (turnDone ? 'Dice placed. Use a tool or end your turn.' : duel && doneDraft ? 'Drafted die placed. You can still place one die from your reserve.' : duel && me.placedReserve ? 'Reserve die placed. You can still draft one die from the pool.' : me.placed ? 'Die placed. Use a tool or end your turn.' : ui.tool ? TOOL_HELP[ui.tool] : prefs.place === 'drag' ? 'Drag a die onto your window.' : prefs.place === 'click' ? 'Click a die, then a lit square.' : 'Click a die then a lit square, or drag it onto your window.') : (cur.bot ? esc(cur.name) + ' is thinking…' : 'Waiting for ' + esc(cur.name) + '…');
   const opp = S.players.map((p, i) => [p, i]).filter(([, i]) => i !== S.you);
 
   $app.innerHTML = `
   <div class="turnbar ${mine ? 'mine' : ''}">
-    <div><b>Round ${S.round}/${S.rounds}</b> · ${mine ? 'Your turn' : `${esc(cur.name)}'s turn`} ${mine && S.secondTurn ? '(second pick)' : ''}<div class="order">${orderNames}</div></div>
-    <div class="tb-right">${S.deadline ? '<span id="clock" class="clock"></span>' : ''}${mine ? `<button class="primary" id="pass">${me.placed ? 'End turn' : 'Pass'}</button>` : ''}</div>
+    <div><b>Round ${S.round}/${S.rounds}</b> · ${mine ? 'Your turn' : `${esc(cur.name)}'s turn`} ${!duel && mine && S.secondTurn ? '(second pick)' : ''}<div class="order">${orderNames}</div></div>
+    <div class="tb-right">${S.deadline ? '<span id="clock" class="clock"></span>' : ''}${mine ? `<button class="primary" id="pass">${me.placed || me.placedReserve ? 'End turn' : 'Pass'}</button>` : ''}</div>
   </div>
   <div class="board">
     <section class="panel me-panel">
       <h3>Draft pool</h3>
       <div class="pool">${S.pool.map((d) => dieHtml(d, `data-die="${d.id}"`, (ui.die === d.id ? 'sel ' : '') + (S.lock === d.id ? 'locked' : ''))).join('') || '<span class="muted">Empty</span>'}</div>
+      ${duel ? `<h3>Your reserve <span class="muted">(one a turn${me.placedReserve ? ', placed' : ''})</span></h3>
+      <div class="pool reserve ${me.placedReserve ? 'spent' : ''}">${reserve.map((d) => dieHtml(d, `data-die="${d.id}"`, ui.die === d.id ? 'sel' : '')).join('') || '<span class="muted">Empty</span>'}</div>` : ''}
       <p class="muted hint">${hint}${S.lock ? ' The gold-ringed die was changed and must be the one you draft.' : ''}</p>
       <div class="me-head"><h3>${esc(me.name)} · ${esc(pat.name)}</h3></div>
-      ${windowHtml(pat, me.window, { clickable, from: ui.from, risk: t.risk, mine: true, movable: mine && moving, cls: 'me-window' })}
-      <div class="me-stats"><span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span><span>Secret ${secretHtml(me)} · <b>${S.secretScore}</b> pts</span></div>
+      ${windowHtml(pat, me.window, { clickable, from: ui.from, risk: t.risk, mine: true, movable: mine && moving, cls: 'me-window', focal: me.focal && me.focal.cells })}
+      <div class="me-stats"><span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span><span>${me.focal ? 'Focal' : 'Secret'} ${secretHtml(me)} · <b>${S.secretScore}</b> pts</span></div>
+      ${me.flourishes.length ? `<div class="me-stats flos">${me.flourishes.map((f) => `<span class="flo-chip ${f.done ? 'done' : ''}" title="Flourish: ${f.done ? 'complete' : 'not complete yet'}">${flourishArt(f)} ${esc(f.name)} <b>${f.done ? '+' : '−'}${f.pts}</b></span>`).join('')}</div>` : ''}
       <div class="prefs">
         <label class="toggle"><input type="checkbox" id="assist" ${prefs.assist ? 'checked' : ''}><span></span> Assistant <span class="muted">(red = would leave a square unfillable)</span></label>
         <label>Place by <select id="placemode"><option value="both" ${prefs.place === 'both' ? 'selected' : ''}>Click or drag</option><option value="click" ${prefs.place === 'click' ? 'selected' : ''}>Click only</option><option value="drag" ${prefs.place === 'drag' ? 'selected' : ''}>Drag only</option></select></label>
@@ -365,9 +404,21 @@ function renderGame() {
       <h3>Opponents</h3>
       <div class="opps">${opp.map(([p, i]) => `<div class="opp ${S.current === i ? 'active' : ''}" data-zoom="${i}" title="Click to view full size">
         <div class="nm">${esc(p.name)} <span class="favor">${dots(p.favor)}</span> ${p.connected ? '' : '<span class="off">offline</span>'}</div>
-        ${windowHtml(p.pattern, p.window, { cls: 'opp-window' })}<div class="muted">${esc(p.pattern.name)}</div></div>`).join('') || '<span class="muted">Solo game</span>'}</div>
+        ${windowHtml(p.pattern, p.window, { cls: 'opp-window' })}<div class="muted">${esc(p.pattern.name)}</div>
+        ${duel ? `<div class="opp-reserve" title="Their reserve">${(p.reserve || []).map((d) => dieHtml(d)).join('') || '<span class="muted">Reserve empty</span>'}</div>` : ''}</div>`).join('') || '<span class="muted">Solo game</span>'}</div>
     </section>
   </div>
+  ${S.rivals.length || S.pioneers.length ? `<div class="cardrow">
+    ${S.rivals.length ? `<section class="panel rivals"><h3>Rivalry <span class="muted">(12 / 8 / 5 by place, ties share)</span></h3><div class="gcards">${S.rivals.map((r) => {
+      const rank = 1 + r.metrics.filter((m) => m > r.metrics[S.you]).length;
+      return `<div class="gcardx rival"><div class="art">${(ART[r.id] || (() => ''))()}</div>
+      <div class="ctitle">${esc(r.name)}</div><div class="ctext">${esc(r.text)}</div>
+      <div class="cmine">${S.players.map((p, i) => `<div class="rrow ${i === S.you ? 'me' : ''}">${i === S.you ? 'You' : esc(p.name)} <b>${r.metrics[i]}</b> <span class="muted">→ ${r.places[i]} pts</span></div>`).join('')}<div class="lead">You are ${['', '1st', '2nd', '3rd', '4th'][rank]}</div></div></div>`; }).join('')}</div></section>` : ''}
+    ${S.pioneers.length ? `<section class="panel pioneers"><h3>Pioneer goals <span class="muted">(first to reach one claims it)</span></h3><div class="gcards">${S.pioneers.map((g) => `
+      <div class="gcardx pio ${g.claimedBy !== null ? 'claimed' : g.mineMet ? 'armed' : ''}"><div class="art">${(ART['pio_' + g.id] || (() => ''))()}</div>
+        <div class="ctitle">${esc(g.name)}</div><div class="cpts">${g.pts} pts</div><div class="ctext">${esc(g.text)}</div>
+        <div class="cmine">${g.claimedBy !== null ? `Claimed by <b>${g.claimedBy === S.you ? 'you' : esc(S.players[g.claimedBy].name)}</b>` : 'Unclaimed'}</div></div>`).join('')}</div></section>` : ''}
+  </div>` : ''}
   <div class="cardrow">
     <section class="panel"><h3>Public objectives</h3><div class="gcards">${S.objectives.map((o) => `
       <div class="gcardx obj"><div class="art">${(ART[o.id] || (() => ''))()}</div>
@@ -399,7 +450,9 @@ function placeOn(cell) {
     if (ui.from === null) { ui.from = cell; return render(); }
     act({ type: 'tool', tool: ui.tool, from: ui.from, to: cell }); ui.tool = null; ui.from = null; return;
   }
-  act({ type: 'place', dieId: ui.die, cell, tool: ui.tool === 'loose' ? 'loose' : undefined });
+  const me = S.players[S.you];
+  if ((me.reserve || []).some((d) => d.id === ui.die)) act({ type: 'place', from: 'reserve', dieId: ui.die, cell });
+  else act({ type: 'place', dieId: ui.die, cell, tool: ui.tool === 'loose' ? 'loose' : undefined });
   ui.tool = null;
 }
 
@@ -434,7 +487,8 @@ function bindGame(me) {
 
 // ---------- Drag and drop (mouse and touch, via pointer events) ----------
 function startDrag(e, el) {
-  const id = +el.dataset.die, canClick = prefs.place !== 'drag', canDrag = prefs.place !== 'click' && S.current === S.you && !S.players[S.you].placed;
+  const id = +el.dataset.die, me = S.players[S.you], isRes = (me.reserve || []).some((d) => d.id === id);
+  const canClick = prefs.place !== 'drag', canDrag = prefs.place !== 'click' && S.current === S.you && (isRes ? !me.placedReserve : !me.placed);
   const x0 = e.clientX, y0 = e.clientY; let ghost = null, over = null;
   const cellAt = (x, y) => { const c = document.elementFromPoint(x, y)?.closest('.me-window [data-idx]'); return c ? +c.dataset.idx : null; };
   const mark = (i) => {
@@ -472,8 +526,8 @@ function renderEnd() {
   const objs = S.objectives;
   $app.innerHTML = `<div class="panel">
     <h2>${esc(S.results[0].name)} wins!</h2>
-    <table><tr><th>Player</th>${objs.map((o) => `<th>${esc(o.name)}</th>`).join('')}<th>Secret color</th><th>Favor</th><th>Empty</th><th>Total</th></tr>
-    ${S.results.map((r) => `<tr><td>${esc(r.name)}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
+    <table><tr><th>Player</th>${objs.map((o) => `<th>${esc(o.name)}</th>`).join('')}${(S.rivals || []).map((r) => `<th>${esc(r.name)}</th>`).join('')}${S.pioneers.length ? '<th>Pioneer</th>' : ''}${S.active.includes('flourish') ? '<th>Flourish</th>' : ''}<th>${S.active.includes('focal') ? 'Focal points' : 'Secret color'}</th><th>Favor</th><th>Empty</th><th>Total</th></tr>
+    ${S.results.map((r) => `<tr><td>${esc(r.name)}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
     <div class="others" style="margin-top:16px">${S.players.map((p) => `<div class="other"><div class="nm">${esc(p.name)}</div>${windowHtml(p.pattern, p.window, { small: true })}</div>`).join('')}</div>
     <p><button id="again">Back to start</button></p>
   </div>`;

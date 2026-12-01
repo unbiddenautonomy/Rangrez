@@ -48,6 +48,17 @@ Create an account (name and password), press **Create a room**, then share the c
 - Tools cost 1 favor the first time anyone uses them in a game, then 2.
 - Scoring: 3 public objectives + pips of your secret color + favor left − 1 per empty cell.
 
+## Game modes
+
+The host can tick any mix of optional modes in the waiting room (`server/modules.js`). A mode that can't be used with the current table is greyed out with the reason shown.
+
+- **Private reserves:** 10 dice of your own (2 per color). One turn each per round from a pool of players + 1 dice; on your turn you may draft one pool die and place one reserve die. Works well for 1v1.
+- **Rivalry objectives** (2+ players): one public objective ranks the players, scoring 12 / 8 / 5 by place; ties share the points.
+- **Pioneer goals** (2+ players): three extra goals; the first player to reach one claims it at the end of their turn.
+- **Flourish patterns:** two secret two-color shapes; each one kept gives +1 favor and scores its points if completed, or loses them if not.
+- **Mirror objectives:** symmetry cards join the public objectives (at least one is dealt).
+- **Focal points:** replaces secret colors with a secret set of 5 squares; score the pips on them.
+
 ## Window patterns
 
 `server/patterns.js` holds 64 hand-designed windows, 16 at each difficulty. Difficulty is also the number of favor tokens you get.

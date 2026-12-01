@@ -85,7 +85,11 @@ class Room {
           if (g.phase !== 'lobby') throw new Error('Game already started');
           if (['original', 'custom', 'both'].includes(m.patternSet)) g.patternSet = m.patternSet;
           if (['timed', 'untimed'].includes(m.mode)) g.mode = m.mode;
-        } else if (m.t === 'choose') G.choosePattern(g, seat, m.patternId);
+          if (m.modules && typeof m.modules === 'object') {
+            g.modules = { ...(g.modules || {}) };
+            for (const id of Object.keys(G.MODULES)) if (id in m.modules) g.modules[id] = !!m.modules[id];
+          }
+        } else if (m.t === 'choose') G.choosePattern(g, seat, m.patternId, m.keepFlourish);
         else if (m.t === 'act') G.act(g, seat, m.action || {});
         else if (m.t === 'leave') {
           if (g.phase === 'lobby') {
@@ -118,7 +122,7 @@ class Room {
   summary() {
     const g = this.game, cur = g.phase === 'playing' ? g.order[g.turn] : null;
     return {
-      phase: g.phase, round: g.round, mode: g.mode || 'untimed',
+      phase: g.phase, round: g.round, mode: g.mode || 'untimed', modules: g.active || [],
       players: g.players.map((p) => p.name),
       turnUserId: cur !== null && this.seats[cur] ? this.seats[cur].userId || null : null,
       turnName: cur !== null ? g.players[cur].name : null,
@@ -150,7 +154,7 @@ class Room {
       this.botTimer = setTimeout(async () => {
         this.botTimer = null;
     this.clock = null;
-        for (const [p, i] of waiting) if (g.phase === 'choosing' && p.pattern === null) G.choosePattern(g, i, Bots.choosePattern(g, i, p.bot));
+        for (const [p, i] of waiting) if (g.phase === 'choosing' && p.pattern === null) G.choosePattern(g, i, Bots.choosePattern(g, i, p.bot), Bots.keepFlourish(g, i, p.bot));
         await this.changed();
       }, 400);
       return;
@@ -168,6 +172,9 @@ class Room {
             const pat = g.patterns[p.pattern];
             const b = Bots.bestPlacement(g, p, pat, g.lock ? g.pool.filter((d) => d.id === g.lock) : g.pool, p.bot);
             if (b) G.act(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
+          } else if (a.type === 'placeBestReserve') {
+            const b = Bots.bestPlacement(g, p, g.patterns[p.pattern], p.reserve || [], p.bot);
+            if (b) G.act(g, pi, { type: 'place', from: 'reserve', dieId: b.d.id, cell: b.i });
           } else G.act(g, pi, a);
         }
       } catch (e) { /* a bot move failed validation: just end its turn */ }

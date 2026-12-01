@@ -3,6 +3,7 @@
 //   medium - protects restricted cells, likes its secret color
 //   hard   - also plays toward the public objectives and uses Chisel / Turn the Glass / Recast when it helps
 const { checkPlacement } = require('./game');
+const FOCAL_CELLS = Object.fromEntries(Object.entries(require('./modules').FOCALS).map(([k, v]) => [k, v.cells]));
 
 const COLS = 5, ROWS = 4;
 const orth = (i) => { const r = Math.floor(i / COLS), c = i % COLS; return [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => [r + a, c + b]).filter(([x, y]) => x >= 0 && x < ROWS && y >= 0 && y < COLS).map(([x, y]) => x * COLS + y); };
@@ -51,6 +52,16 @@ function score(g, p, pat, d, i, level) {
     else s -= 0.25;
   }
   if (d.color === p.secret) s += d.value * (level === 'hard' ? 0.6 : 0.35);
+  if (p.focal && FOCAL_CELLS[p.focal].includes(i)) s += d.value * (level === 'hard' ? 0.6 : 0.35);
+  // Rivalry objectives: lean toward what beats the opponent.
+  for (const r of g.rivals || []) {
+    const edge = i < COLS || i >= COLS * (ROWS - 1) || i % COLS === 0 || i % COLS === COLS - 1;
+    if (r === 'blazing') s += d.value * 0.2;
+    if (r === 'moonlit' && d.value <= 2) s += 0.8;
+    if (r === 'evenWeave' && d.value % 2 === 0) s += 0.5;
+    if (r === 'heart' && [6, 7, 8, 11, 12, 13].includes(i)) s += 0.6;
+    if (r === 'border' && edge && d.value >= 5) s += 0.8;
+  }
   if (level === 'hard') {
     const before = deadCells(w, pat); w[i] = d; const after = deadCells(w, pat); w[i] = null;
     s -= 4 * (after - before);
@@ -108,12 +119,21 @@ function planTurn(g, pi, level) {
     if (improve) {
       actions.push({ type: 'tool', tool: improve.tool, dieId: improve.d.id, dir: improve.dir || 0 });
       actions.push({ type: 'placeBest' }); // re-plan placement after the die changes
+      if ((g.active || []).includes('reserve')) actions.push({ type: 'placeBestReserve' });
       return actions;
     }
   }
 
   if (best && !(level === 'easy' && Math.random() < 0.15)) actions.push({ type: 'place', dieId: best.d.id, cell: best.i });
+  if ((g.active || []).includes('reserve')) actions.push({ type: 'placeBestReserve' }); // then the best die from the private reserve
   return actions;
 }
 
-module.exports = { planTurn, choosePattern, bestPlacement, botName };
+// Flourish patterns: medium and hard bots keep the easier shapes for the favor token.
+function keepFlourish(g, pi, level) {
+  const offer = g.players[pi].flourishOffer || [];
+  if (level === 'easy') return [];
+  return offer.filter((id) => require('./modules').FLOURISHES[id].pts <= (level === 'hard' ? 5 : 4));
+}
+
+module.exports = { keepFlourish, planTurn, choosePattern, bestPlacement, botName };
