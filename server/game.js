@@ -205,6 +205,23 @@ function choosePattern(g, pi, patternId, keep) {
   if (g.players.every((x) => x.pattern !== null)) beginRound(g, 1);
 }
 
+// Karigar: no two pool dice may share color and value. Reroll a duplicate to a free value of its color;
+// if all 6 values of that color are taken, swap its color with a bag die of a color that still has room.
+function uniquePool(g) {
+  const free = (c, d) => [1, 2, 3, 4, 5, 6].filter((v) => !g.pool.some((x) => x !== d && x.color === c && x.value === v));
+  for (const d of g.pool) {
+    if (!COLORS.includes(d.color) || !g.pool.some((x) => x !== d && x.color === d.color && x.value === d.value)) continue;
+    let opts = free(d.color, d);
+    if (!opts.length) {
+      const roomy = COLORS.filter((c) => free(c, d).length);
+      const bi = g.bag.findIndex((c) => roomy.includes(c));
+      const c = bi >= 0 ? g.bag[bi] : roomy[Math.floor(Math.random() * roomy.length)];
+      if (bi >= 0) g.bag[bi] = d.color;
+      d.color = c; opts = free(c, d);
+    }
+    d.value = opts[Math.floor(Math.random() * opts.length)];
+  }
+}
 function drawDie(g) { const color = g.bag.length ? g.bag.pop() : COLORS[Math.floor(Math.random() * 5)]; return { id: g.nextDieId++, color, value: d6() }; }
 
 function beginRound(g, n) {
@@ -218,7 +235,7 @@ function beginRound(g, n) {
   const smoke = M.on(g, 'smoke') && g.smokeSupply > 0;
   g.pool = [...Array(size - (smoke ? 1 : 0))].map(() => drawDie(g));
   // Karigar: no two identical dice (same color and value) in the pool.
-  if (M.on(g, 'karigar')) for (const d of g.pool) while (g.pool.some((x) => x !== d && x.color === d.color && x.value === d.value)) d.value = d6();
+  if (M.on(g, 'karigar')) uniquePool(g);
   if (smoke) { g.smokeSupply--; g.pool.push({ id: g.nextDieId++, color: 'S', value: d6() }); }
   g.players.forEach((p) => { if (p.insp && M.INSPIRATIONS[p.insp].per === 'round') p.inspUsed = false; p.thriftUsed = false; });
   resetTurn(g);
