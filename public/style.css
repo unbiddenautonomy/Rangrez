@@ -311,12 +311,12 @@ tr:first-of-type + tr td { background: rgba(214, 178, 106, .08); }
 [data-skin="cards"] .die:not(.d-X) i, [data-skin="cards"] .cell[class*="c-"]:not(:has(.die))::after { -webkit-mask-size: var(--suit-size); mask-size: var(--suit-size); }
 
 /* ==========================================================================
-   Game screen: your window is 25% larger than opponents' (64px vs 51px squares)
+   Game screen: your window: 72px squares, opponents 51px
    ========================================================================== */
 .board { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; margin-top: 16px; align-items: start; }
 .me-panel { display: grid; gap: 10px; justify-items: start; }
 .me-panel h3, .opp-panel h3 { margin: 0; }
-.window.me-window { --cell: 64px; gap: 6px; padding: 10px; }
+.window.me-window { --cell: 72px; gap: 6px; padding: 10px; }
 .window.opp-window { --cell: 51px; }
 .me-head h3 { font-family: var(--serif); font-size: 20px; color: var(--gold-hi); }
 .me-stats { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
