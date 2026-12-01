@@ -645,12 +645,19 @@ function renderEnd() {
   document.getElementById('again').onclick = () => leaveRoom();
 }
 
-// Light / dark theme, remembered on this device.
+// Theme, remembered on this device. Picking a theme also switches to its default
+// colors and dice; both can still be changed independently afterwards.
+const THEME_DEFAULTS = { dark: ['heritage', 'classic'], light: ['heritage', 'classic'], pottery: ['heritage', 'classic'], atelier: ['heritage', 'glass'], og: ['og', 'glass'] };
 {
-  const btn = document.getElementById('theme');
-  const show = () => { const t = document.documentElement.dataset.theme; btn.textContent = t === 'light' ? '☾' : '☀'; btn.title = t === 'light' ? 'Switch to dark' : 'Switch to light'; };
-  btn.onclick = () => { const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = t; localStorage.setItem('rz-theme', t); show(); };
-  show();
+  const sel = document.getElementById('theme');
+  sel.value = document.documentElement.dataset.theme;
+  if (!sel.value) { sel.value = 'dark'; document.documentElement.dataset.theme = 'dark'; }
+  sel.onchange = () => {
+    const t = sel.value; document.documentElement.dataset.theme = t; localStorage.setItem('rz-theme', t);
+    const [pal, skin] = THEME_DEFAULTS[t] || THEME_DEFAULTS.dark;
+    const ps = document.getElementById('palette'), ss = document.getElementById('skin');
+    ps.value = pal; ps.onchange(); ss.value = skin; ss.onchange();
+  };
 }
 
 // Dice color set, remembered on this device.

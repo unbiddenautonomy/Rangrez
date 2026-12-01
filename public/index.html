@@ -7,7 +7,7 @@
 <title>Rangrez</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&family=Ribeye&family=Kumbh+Sans:wght@400;600;700;800&display=swap">
 <meta name="theme-color" content="#0b0f1f">
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -15,9 +15,11 @@
 <header>
   <h1>Rangrez</h1>
   <div class="hdr-right">
-    <button id="theme" class="themebtn" title="Switch light / dark" aria-label="Switch light or dark theme">☾</button>
+    <label class="muted skinpick">Theme <select id="theme" aria-label="Theme">
+      <option value="dark">Dark</option><option value="light">Light</option><option value="pottery">Blue pottery</option><option value="atelier">Atelier</option><option value="og">OG</option>
+    </select></label>
     <label class="muted skinpick">Colors <select id="palette" aria-label="Dice colors">
-      <option value="heritage">Heritage dyes</option><option value="jewel">Jewel</option><option value="royal">Royal deep</option><option value="vivid">Vivid</option><option value="soft">Soft</option>
+      <option value="heritage">Heritage dyes</option><option value="og">OG</option><option value="jewel">Jewel</option><option value="royal">Royal deep</option><option value="vivid">Vivid</option><option value="soft">Soft</option>
     </select></label>
     <label class="muted skinpick">Dice <select id="skin" aria-label="Dice skin">
       <option value="classic">Classic</option><option value="glass">Stained glass</option><option value="minakari">Minakari enamel</option>
