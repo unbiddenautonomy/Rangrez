@@ -1,6 +1,6 @@
 # Rangrez
 
-An online dice-drafting game for 1 to 4 players: draft colored dice and place them into a stained-glass window, following the color and value restrictions of your window pattern. Players join the same room by a 4-letter code (or a shared link) from any device and play in real time.
+An online dice-drafting game for 1 to 6 players: draft colored dice and place them into a stained-glass window, following the color and value restrictions of your window pattern. Players join the same room by a 4-letter code (or a shared link) from any device and play in real time.
 
 ## Run it
 
@@ -62,6 +62,13 @@ The host can tick any mix of optional modes in the waiting room (`server/modules
 - **Rare glass** (not with Focal points): a board of 3 rare dice replaces one tool. Pay favor (the board sets the price) to place one ignoring color rules; one per window. Secret colors become rare-glass secrets.
 - **Inspiration:** each player gets a personal ability, used once a round or once a game.
 - **Solo vs the Old Master** (solo only, not with Private reserves): 4 dice a round over 2 turns, tools paid with a pool die of the tool's color, 1 to 5 tools for difficulty, empty squares cost 3. Beat the total of the round track.
+
+- **Apprentices:** every window gets 2 apprentice squares (1 less favor). Covering one offers the top 2 apprentice cards (keep 1) or the face-up discard. Cards are one-time boosts or end-game bonuses.
+- **Ustad dice:** instead of placing a drafted die, give it to a matching entry on the Ustad board and take that slot's orange Ustad die (plus favor). Place it with its arrows where you like: +5 if the dice it points at meet its rule, −2 if not.
+- **Toil objectives:** hard-won cards join the public objectives (at least one is dealt).
+- **Neighbor objectives** (3+ players): only 1 normal objective; each pair of neighbors shares a card scored on their touching columns, and both score it.
+
+Rooms hold up to 6 players. With 6, tick Focal points or Rare glass (there are only 5 secret colors); Private reserves are recommended for 5 and 6.
 
 With Private reserves, Stir the Kiln is replaced by three reserve tools. Mirror cards are never dealt with the standard objective they clash with.
 

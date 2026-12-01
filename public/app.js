@@ -1,5 +1,8 @@
 // Rangrez client. Vanilla JS; talks to the server over one WebSocket.
-const COLOR_NAMES = { R: 'Crimson', Y: 'Amber', G: 'Jade', B: 'Cobalt', P: 'Violet', S: 'Smoke', W: 'Rare' };
+const COLOR_NAMES = { R: 'Crimson', Y: 'Amber', G: 'Jade', B: 'Cobalt', P: 'Violet', S: 'Smoke', W: 'Rare', O: 'Ustad' };
+// Ustad dice: a rule glyph plus arrows (directions up/right/down/left, turned by rot).
+const USTAD_GLYPH = { pairC: '◉', pairV: '⚌', bendC: '◉', bendV: '⚌', spread: '≠', prism: '✺' };
+const USTAD_DIRS = { pairC: [1, 3], pairV: [1, 3], bendC: [0, 1], bendV: [0, 1], spread: [1, 2, 3], prism: [0, 1, 2, 3] };
 const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 const $app = document.getElementById('app');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,6 +63,7 @@ function resetUi() { ui = { die: null, tool: null, from: null, trackDie: null, k
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
 
 function dieHtml(d, attrs = '', cls = '') {
+  if (d.sym) return `<div class="die d-O ustad ${cls}" ${attrs} title="Ustad die">${USTAD_DIRS[d.sym].map((k) => `<b class="arr a${(k + (d.rot || 0)) % 4}"></b>`).join('')}<span class="uglyph">${USTAD_GLYPH[d.sym]}</span></div>`;
   const on = PIPS[d.value];
   return `<div class="die d-${d.color} ${cls}" data-v="${d.value}" ${attrs} title="${COLOR_NAMES[d.color]} ${d.value}">${[...Array(9)].map((_, i) => `<i class="${on.includes(i) ? 'on' : ''}"></i>`).join('')}</div>`;
 }
@@ -72,7 +76,9 @@ function windowHtml(pattern, win, opts = {}) {
     const click = opts.clickable && opts.clickable(i, d);
     const risk = opts.risk && opts.risk.has(i);
     const focal = opts.focal && opts.focal.includes(i);
-    h += `<div class="cell ${cls} ${focal ? 'focal' : ''} ${click ? 'clickable' : ''} ${risk ? 'risk' : ''} ${opts.from === i ? 'from' : ''}" ${click ? `data-cell="${i}"` : ''} ${opts.mine ? `data-idx="${i}"` : ''}>`;
+    const app = opts.app && opts.app.includes(i) && !(opts.appDone || []).includes(i);
+    const um = opts.ustadMet && opts.ustadMet[i] !== null && opts.ustadMet[i] !== undefined ? (opts.ustadMet[i] ? 'umet' : 'unmet') : '';
+    h += `<div class="cell ${cls} ${focal ? 'focal' : ''} ${app ? 'appsq' : ''} ${um} ${click ? 'clickable' : ''} ${risk ? 'risk' : ''} ${opts.from === i ? 'from' : ''}" ${click ? `data-cell="${i}"` : ''} ${opts.mine ? `data-idx="${i}"` : ''}>`;
     if (d) h += dieHtml(d, opts.mine && opts.movable ? `data-wdie="${i}"` : '');
     else if (/[1-6]/.test(req)) h += dieHtml({ color: 'X', value: +req });
     h += '</div>';
@@ -226,7 +232,8 @@ function renderLobby() {
     <h2>Waiting room</h2>
     <p class="muted">Share the code <span class="code">${code}</span> or the link. Players on any device can join until the host starts. Everyone needs an account.</p>
     <ul class="players">${S.players.map((p, i) => `<li>${esc(p.name)} ${i === 0 ? '<span class="muted">(host)</span>' : ''} ${p.bot ? '<span class="muted">bot</span>' : ''} ${p.connected ? '' : '<span class="off">offline</span>'} ${isHost && p.bot ? `<button data-rmbot="${i}">Remove</button>` : ''}</li>`).join('')}</ul>
-    ${isHost && S.players.length < 4 ? `<p>Add a bot: <button data-addbot="easy">Easy</button> <button data-addbot="medium">Medium</button> <button data-addbot="hard">Hard</button></p><p class="muted">Play solo against bots, or fill empty seats while friends join.</p>` : ''}
+    ${S.players.length === 6 ? '<p class="why">With 6 players, tick Focal points or Rare glass: there are only 5 secret colors.</p>' : ''}
+    ${isHost && S.players.length < 6 ? `<p>Add a bot: <button data-addbot="easy">Easy</button> <button data-addbot="medium">Medium</button> <button data-addbot="hard">Hard</button></p><p class="muted">Play solo against bots, or fill empty seats while friends join.</p>` : ''}
     <div class="modes"><h3>Game modes <span class="muted">${isHost ? '(mix any you like)' : '(the host picks)'}</span></h3>
     ${S.modules.map((m) => `<label class="mode ${m.disabled ? 'unavail' : ''}" ${m.disabled ? `title="${esc(m.disabled)}"` : ''}>
       <input type="checkbox" data-module="${m.id}" ${m.checked && !m.disabled ? 'checked' : ''} ${!isHost || m.disabled ? 'disabled' : ''}>
@@ -383,10 +390,14 @@ const ART = {
   loose: () => `<div class="art-grid">${mini(['B', '.', '.', '.', '.', '.', '.', '.', 'Y'])}</div>`,
   resSwap: () => `<div class="art-row">${cd('G', 2)}<span class="art-sym">⇄</span><span class="art-track">${cd('R', 5)}</span></div>`,
   resRoll: () => `<div class="art-row"><span class="art-track">${cd('B', 1)}${cd('Y', 3)}</span><span class="art-sym">↻</span></div>`,
-  resFresh: () => `<div class="art-row"><span class="art-track">${cd('P', 2)}${cd('G', 4)}</span><span class="art-sym">→ bag →</span><span class="art-track">${cd('R', 6)}${cd('Y', 5)}</span></div>`,
+  resFresh: () => `<div class="art-row"><span class="art-track">${cd('P', 2)}${cd('G', 4)}</span><span class="art-sym">⇆</span><span class="art-note">bag</span></div>`,
   smokeMatch: () => `<div class="art-row">${cd('S', 4)}<span class="art-sym">→</span>${cd('R', 2)}<span class="art-sym">=</span>${cd('R', 4)}</div>`,
   smokeEcho: () => `<div class="art-row">${cd('S', 5)}<span class="art-sym">→</span>${cd('B', 1)}<span class="art-sym">=</span>${cd('B', 5)}</div>`,
   smokeSwap: () => `<div class="art-row">${cd('S', 3)}<span class="art-sym">⇄</span>${cd('Y', 6)}</div>`,
+  toilDiag: () => `<div class="art-grid">${mini(['R', '.', '.', '.', 'B', '.', '.', '.', 'G'])}</div>`,
+  toilClimb: () => `<div class="art-col">${[1, 3, 4, 6].map(nd).join('')}</div>`,
+  toilHeavy: () => `<div class="art-row">${[6, 5, 4, 3, 2].map(nd).join('')}</div>`,
+  toilUstad: () => `<div class="art-row">${cd('R', 3)}${dieHtml({ sym: 'prism', rot: 0 })}${cd('B', 5)}</div>`,
   smokeCols: () => `<div class="art-col">${mini(['.', 'S', '.', '.'])}</div><div class="art-col">${mini(['S', '.', '.', 'S'])}</div>`,
   smokePairs: () => `<div class="art-row">${cd('S', 4)}${cd('S', 4)}</div>`,
   smokeShades: () => `<div class="art-row">${[1, 3, 5].map((v) => cd('S', v)).join('')}</div>`,
@@ -402,11 +413,14 @@ function renderGame() {
   const sel = ui.die !== null ? (S.pool.find((d) => d.id === ui.die) || reserve.find((d) => d.id === ui.die) || S.rare.find((d) => d.id === ui.die)) : null;
   const hasRare = me.window.some((d) => d && d.color === 'W'), haste = ui.insp === 'haste';
   const grayTool = WIN_GRAY_TOOLS.includes(ui.tool);
+  const slot = ui.master ? S.ustad[ui.master.slot] : null, mDie = slot && slot.next ? { ...slot.next, rot: ui.rot || 0 } : null;
+  const flags = me.turnFlags || {};
   const doneDraft = me.placed, doneRes = !duel || me.placedReserve || !reserve.length, turnDone = doneDraft && doneRes;
   let t = { ok: new Set(), risk: new Set() };
   if (mine && moving && ui.from !== null) { const w = me.window.slice(); const d = w[ui.from]; w[ui.from] = null; t = targetsFor(w, pat, d, ui.tool === 'leadKnife' ? { ignoreColor: true } : { ignoreValue: true }); }
+  else if (mine && mDie && !me.placed) t = targetsFor(me.window, pat, mDie, { ignoreValue: true });
   else if (mine && sel && fromRare) { if (!hasRare) { t = targetsFor(me.window, pat, sel); for (const i of [...t.ok]) if (RARE_COST[S.rareBoard.id](me.window, i) > me.favor) t.ok.delete(i); } }
-  else if (mine && sel && !grayTool && (fromRes ? !me.placedReserve : !me.placed || haste)) t = targetsFor(me.window, pat, sel, { noAdj: !fromRes && ui.tool === 'loose' && me.window.some(Boolean), ignoreValue: !fromRes && ui.insp === 'insight', ignoreColor: !fromRes && ui.insp === 'colorist' });
+  else if (mine && sel && !grayTool && (fromRes ? !me.placedReserve : !me.placed || haste || flags.extraDraft)) t = targetsFor(me.window, pat, sel, { noAdj: !fromRes && ui.tool === 'loose' && me.window.some(Boolean), ignoreValue: !fromRes && (ui.insp === 'insight' || flags.ignoreValue), ignoreColor: !fromRes && (ui.insp === 'colorist' || flags.ignoreColor) });
   ui.targets = t;
   const clickable = (i, d) => mine && (grayTool ? !!(d && d.color === 'S') : moving ? (ui.from === null ? !!d : t.ok.has(i)) : t.ok.has(i));
   const orderNames = S.order.map((pi, k) => `<span class="${k === S.turn ? 'now' : k < S.turn ? 'done' : ''}">${esc(S.players[pi].name)}</span>`).join('<span class="arrow">›</span>');
@@ -426,10 +440,16 @@ function renderGame() {
       <div class="pool reserve ${me.placedReserve && !RES_TOOLS.includes(ui.tool) ? 'spent' : ''}">${reserve.map((d) => dieHtml(d, `data-die="${d.id}"`, ui.die === d.id || ui.resSel.has(d.id) ? 'sel' : '')).join('') || '<span class="muted">Empty</span>'}</div>` : ''}
       <p class="muted hint">${hint}${S.lock ? ' The gold-ringed die was changed and must be the one you draft.' : ''}</p>
       <div class="me-head"><h3>${esc(me.name)} · ${esc(pat.name)}</h3></div>
-      ${windowHtml(pat, me.window, { clickable, from: ui.from, risk: t.risk, mine: true, movable: mine && moving, cls: 'me-window', focal: me.focal && me.focal.cells })}
+      ${windowHtml(pat, me.window, { clickable, from: ui.from, risk: t.risk, mine: true, movable: mine && moving, cls: 'me-window', focal: me.focal && me.focal.cells, app: me.appCells, appDone: me.appCovered, ustadMet: me.ustadMet })}
+      ${mDie && mine ? `<div class="ustad-place">Placing ${dieHtml(mDie)} <button id="urot">Rotate ⟳</button> <button id="ucancel">Cancel</button> <span class="muted">then click a lit square</span></div>` : ''}
       <div class="me-stats"><span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span><span>${me.focal ? 'Focal' : 'Secret'} ${secretHtml(me)} · <b>${S.secretScore}</b> pts</span></div>
       ${me.insp ? `<div class="insp ${me.insp.used ? 'used' : ''} ${ui.insp === me.insp.id ? 'armed' : ''}"><b>✦ ${esc(me.insp.name)}</b> <span class="muted">${esc(me.insp.text)}${me.insp.used ? (me.insp.per === 'round' ? ' (used this round)' : ' (used)') : ''}</span>
         ${mine && !me.insp.used ? (['luck', 'barter'].includes(me.insp.id) ? `<button data-inspire="${me.insp.id}">Use</button>` : `<button data-insparm="${me.insp.id}">${ui.insp === me.insp.id ? 'Cancel' : 'Use on my next placement'}</button>`) : ''}</div>` : ''}
+      ${me.appOffer ? `<div class="appoffer"><b>Apprentice card!</b> Keep one${S.appDiscardTop ? ', or take the face-up discard' : ''}:
+        ${me.appOffer.map((c, k) => `<button data-apppick="${k}" title="${esc(c.text)}"><b>${esc(c.name)}</b><span>${esc(c.text)}</span></button>`).join('')}
+        ${S.appDiscardTop ? `<button data-apppick="discard" title="${esc(S.appDiscardTop.text)}"><b>${esc(S.appDiscardTop.name)}</b><span>Face-up discard: ${esc(S.appDiscardTop.text)}</span></button>` : ''}</div>` : ''}
+      ${(me.appHand || []).length ? `<div class="apphand"><span class="muted">Apprentices:</span> ${me.appHand.map((c) => `<span class="appcard ${c.use}" title="${esc(c.text)}"><b>${esc(c.name)}</b> ${c.use === 'score' ? `<i>${c.pts} pts at the end</i>` : mine ? (c.id === 'nudge' ? `<button data-appuse="nudge" data-dir="-1">−</button><button data-appuse="nudge" data-dir="1">+</button>` : `<button data-appuse="${c.id}">Use</button>`) : ''}</span>`).join('')}</div>` : ''}
+      ${flags.ignoreColor || flags.ignoreValue || flags.extraDraft || flags.freeTool ? `<div class="muted">This turn: ${[flags.ignoreColor && 'ignore square colors', flags.ignoreValue && 'ignore square values', flags.extraDraft && 'one extra drafted die', flags.freeTool && 'next tool free'].filter(Boolean).join(', ')}</div>` : ''}
       ${me.flourishes.length ? `<div class="me-stats flos">${me.flourishes.map((f) => `<span class="flo-chip ${f.done ? 'done' : ''}" title="Flourish: ${f.done ? 'complete' : 'not complete yet'}">${flourishArt(f)} ${esc(f.name)} <b>${f.done ? '+' : '−'}${f.pts}</b></span>`).join('')}</div>` : ''}
       <div class="prefs">
         <label class="toggle"><input type="checkbox" id="assist" ${prefs.assist ? 'checked' : ''}><span></span> Assistant <span class="muted">(red = would leave a square unfillable)</span></label>
@@ -440,10 +460,21 @@ function renderGame() {
       <h3>Opponents</h3>
       <div class="opps">${opp.map(([p, i]) => `<div class="opp ${S.current === i ? 'active' : ''}" data-zoom="${i}" title="Click to view full size">
         <div class="nm">${esc(p.name)} <span class="favor">${dots(p.favor)}</span> ${p.connected ? '' : '<span class="off">offline</span>'}</div>
-        ${windowHtml(p.pattern, p.window, { cls: 'opp-window' })}<div class="muted">${esc(p.pattern.name)}${p.insp ? ` · ✦ ${esc(p.insp.name)}` : ''}</div>
+        ${windowHtml(p.pattern, p.window, { cls: 'opp-window', app: p.appCells, appDone: p.appCovered })}<div class="muted">${esc(p.pattern.name)}${p.insp ? ` · ✦ ${esc(p.insp.name)}` : ''}</div>
         ${duel ? `<div class="opp-reserve" title="Their reserve">${(p.reserve || []).map((d) => dieHtml(d)).join('') || '<span class="muted">Reserve empty</span>'}</div>` : ''}</div>`).join('') || '<span class="muted">Solo game</span>'}</div>
     </section>
   </div>
+  ${S.ustad.length ? `<section class="panel ustadboard"><h3>Ustad dice <span class="muted">(pick a pool die, then an open entry it matches)</span></h3><div class="uslots">${S.ustad.map((sl, k) => `
+    <div class="uslot ${sl.left ? '' : 'empty'}">
+      <div class="uentries">
+        <button class="uentry" data-ument="${k}:color" ${sl.colorFilled || !sl.left ? 'disabled' : ''} title="${sl.color === '*' ? 'Any color' : COLOR_NAMES[sl.color]}">${sl.colorFilled ? dieHtml(sl.colorFilled) : sl.color === '*' ? '<span class="anyc">any</span>' : `<span class="mini c-${sl.color}"></span>`}</button>
+        <button class="uentry" data-ument="${k}:value" ${sl.valueFilled || !sl.left ? 'disabled' : ''} title="Value ${sl.value}">${sl.valueFilled ? dieHtml(sl.valueFilled) : nd(sl.value)}</button>
+      </div>
+      ${sl.next ? dieHtml(sl.next, '', ui.master && ui.master.slot === k ? 'sel' : '') : '<span class="muted">taken</span>'}
+      <div class="ctitle">${esc(sl.name)}</div><div class="ctext">${esc(sl.text)}</div><div class="muted">+${sl.favor} favor${sl.left > 1 ? ` · ${sl.left} left` : ''}</div>
+    </div>`).join('')}</div><p class="muted">At the end each Ustad die scores +5 if the dice its arrows point at meet its rule, or −2 if not (an arrow off the window or at an empty square fails). Ustad dice can sit on value squares but not on colored squares.</p></section>` : ''}
+  ${S.neighbors.length ? `<section class="panel"><h3>Neighbor objectives <span class="muted">(you and that neighbor both score it)</span></h3><div class="gcards">${S.neighbors.map((n) => `
+    <div class="gcardx nbr"><div class="ctitle">${esc(n.name)}</div><div class="cpts">with ${esc(S.players[n.with].name)} · your ${n.side} column</div><div class="ctext">${esc(n.text)}</div><div class="cmine">Now: <b>${n.pts}</b></div></div>`).join('')}</div></section>` : ''}
   ${S.smokeBoard || S.rareBoard || S.rivals.length || S.pioneers.length ? `<div class="cardrow">
     ${S.smokeBoard ? `<section class="panel"><h3>Smoke glass</h3><div class="gcardx smoke"><div class="ctitle">${esc(S.smokeBoard.name)}</div><div class="ctext">${esc(S.smokeBoard.text)}. Gray dice never go on a colored square or beside another gray die.</div></div></section>` : ''}
     ${S.rareBoard ? `<section class="panel"><h3>Rare glass <span class="muted">(one per window; ignores color rules)</span></h3><div class="gcardx rareboard"><div class="ctitle">${esc(S.rareBoard.name)}</div><div class="ctext">${esc(S.rareBoard.text)}.</div>
@@ -486,6 +517,7 @@ function toolButtons(id) {
 }
 
 function placeOn(cell) {
+  if (ui.master) { act({ type: 'master', dieId: ui.die, slot: ui.master.slot, entry: ui.master.entry, rot: ui.rot || 0, cell }); ui.master = null; ui.rot = 0; ui.die = null; return; }
   if (WIN_GRAY_TOOLS.includes(ui.tool)) { ui.from = cell; return render(); }
   if (S.rare.some((d) => d.id === ui.die)) { act({ type: 'rare', dieId: ui.die, cell }); ui.die = null; return; }
   if (ui.tool === 'leadKnife' || ui.tool === 'file') {
@@ -504,6 +536,22 @@ function bindGame(me) {
   q('[data-trd]', (el) => { ui.trackDie = { round: +el.dataset.tr, id: +el.dataset.trd }; render(); });
   q('[data-tool]', (el) => { ui.tool = el.dataset.tool; ui.pay = el.dataset.pay === '1'; ui.from = null; render(); });
   q('[data-cancel]', () => { ui.tool = null; ui.from = null; ui.resSel = new Set(); render(); });
+  q('[data-ument]', (el) => {
+    const [slot, entry] = el.dataset.ument.split(':');
+    const d = ui.die !== null && S.pool.find((x) => x.id === ui.die), sl = S.ustad[+slot];
+    if (!d) return toast('Pick a pool die first');
+    if (entry === 'color' && (d.color === 'S' || (sl.color !== '*' && d.color !== sl.color))) return toast(`That entry needs a ${sl.color === '*' ? 'colored' : COLOR_NAMES[sl.color]} die`);
+    if (entry === 'value' && d.value !== sl.value) return toast(`That entry needs a ${sl.value}`);
+    ui.master = { slot: +slot, entry }; ui.rot = 0; render();
+  });
+  const ur = document.getElementById('urot'); if (ur) ur.onclick = () => { ui.rot = ((ui.rot || 0) + 1) % 4; render(); };
+  const uc = document.getElementById('ucancel'); if (uc) uc.onclick = () => { ui.master = null; ui.rot = 0; render(); };
+  q('[data-apppick]', (el) => act({ type: 'appPick', choice: el.dataset.apppick }));
+  q('[data-appuse]', (el) => {
+    const id = el.dataset.appuse, card = (S.players[S.you].appHand || []).find((c) => c && c.id === id);
+    if (card && card.die && (ui.die === null || !S.pool.some((d) => d.id === ui.die))) return toast('Pick a pool die first');
+    act({ type: 'appUse', card: id, dieId: ui.die, dir: +el.dataset.dir || 0 });
+  });
   q('[data-insparm]', (el) => { ui.insp = ui.insp === el.dataset.insparm ? null : el.dataset.insparm; render(); });
   q('[data-inspire]', (el) => {
     const id = el.dataset.inspire;
@@ -588,8 +636,8 @@ function renderEnd() {
   const objs = S.objectives;
   $app.innerHTML = `<div class="panel">
     <h2>${S.oldMaster ? (S.oldMaster.won ? `You beat the Old Master, ${S.results[0].total} to ${S.oldMaster.target}!` : `The Old Master wins, ${S.oldMaster.target} to ${S.results[0].total}.`) : `${esc(S.results[0].name)} wins!`}</h2>
-    <table><tr><th>Player</th>${objs.map((o) => `<th>${esc(o.name)}</th>`).join('')}${(S.rivals || []).map((r) => `<th>${esc(r.name)}</th>`).join('')}${S.pioneers.length ? '<th>Pioneer</th>' : ''}${S.active.includes('flourish') ? '<th>Flourish</th>' : ''}<th>${S.active.includes('focal') ? 'Focal points' : 'Secret color'}</th><th>Favor</th><th>Empty</th><th>Total</th></tr>
-    ${S.results.map((r) => `<tr><td>${esc(r.name)}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
+    <table><tr><th>Player</th>${objs.map((o) => `<th>${esc(o.name)}</th>`).join('')}${(S.rivals || []).map((r) => `<th>${esc(r.name)}</th>`).join('')}${S.pioneers.length ? '<th>Pioneer</th>' : ''}${S.active.includes('flourish') ? '<th>Flourish</th>' : ''}${S.active.includes('masterwork') ? '<th>Ustad</th>' : ''}${S.active.includes('apprentice') ? '<th>Apprentice</th>' : ''}${S.active.includes('neighbors') ? '<th>Neighbors</th>' : ''}<th>${S.active.includes('focal') ? 'Focal points' : 'Secret color'}</th><th>Favor</th><th>Empty</th><th>Total</th></tr>
+    ${S.results.map((r) => `<tr><td>${esc(r.name)}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}${S.active.includes('masterwork') ? `<td>${r.ustad}</td>` : ''}${S.active.includes('apprentice') ? `<td>${r.app}</td>` : ''}${S.active.includes('neighbors') ? `<td>${r.nbr}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
     <div class="others" style="margin-top:16px">${S.players.map((p) => `<div class="other"><div class="nm">${esc(p.name)}</div>${windowHtml(p.pattern, p.window, { small: true })}</div>`).join('')}</div>
     <p><button id="again">Back to start</button></p>
   </div>`;

@@ -5,7 +5,7 @@ const M = require('./modules');
 const ROWS = 4, COLS = 5, CELLS = 20, ROUNDS = 10;
 const TURN_MS = 2 * 60 * 1000; // timed mode: 2 minutes per turn
 const COLORS = ['R', 'Y', 'G', 'B', 'P'];
-const COLOR_NAMES = { R: 'Crimson', Y: 'Amber', G: 'Jade', B: 'Cobalt', P: 'Violet', S: 'Smoke', W: 'Rare' };
+const COLOR_NAMES = { R: 'Crimson', Y: 'Amber', G: 'Jade', B: 'Cobalt', P: 'Violet', S: 'Smoke', W: 'Rare', O: 'Ustad' };
 
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const d6 = () => 1 + Math.floor(Math.random() * 6);
@@ -21,7 +21,9 @@ const patternCell = (p, i) => { const ch = p.rows[Math.floor(i / COLS)][i % COLS
 // ---------- Public objectives (original names; scoring concepts common to the genre) ----------
 const rowsOf = (w) => [...Array(ROWS)].map((_, r) => [...Array(COLS)].map((_, c) => w[idx(r, c)]));
 const colsOf = (w) => [...Array(COLS)].map((_, c) => [...Array(ROWS)].map((_, r) => w[idx(r, c)]));
-const allDistinct = (line, key) => line.every(Boolean) && new Set(line.map((d) => d[key])).size === line.length;
+// Ustad dice show symbols: each symbol counts as its own value.
+const keyOf = (d, key) => (key === 'value' && d.sym ? 'u' + d.sym : d[key]);
+const allDistinct = (line, key) => line.every(Boolean) && new Set(line.map((d) => keyOf(d, key))).size === line.length;
 const countBy = (w, key, vals) => vals.map((v) => w.filter((d) => d && d[key] === v).length);
 const OBJECTIVES = {
   prismRows: { name: 'Prismatic Rows', text: 'Full rows with no repeated color', pts: '6 each', score: (w) => 6 * rowsOf(w).filter((l) => allDistinct(l, 'color')).length },
@@ -37,7 +39,7 @@ const OBJECTIVES = {
 };
 
 // Objectives from modules (Mirror, Smoke) live alongside the standard ones.
-const OBJ = (id) => OBJECTIVES[id] || M.MIRROR_OBJECTIVES[id] || M.SMOKE_OBJECTIVES[id];
+const OBJ = (id) => OBJECTIVES[id] || M.MIRROR_OBJECTIVES[id] || M.SMOKE_OBJECTIVES[id] || M.TOIL_OBJECTIVES[id];
 const RIVAL = (id) => M.RIVALS[id] || M.SMOKE_RIVALS[id];
 
 // ---------- Tools (original names; effects common to the genre) ----------
@@ -80,7 +82,7 @@ function newGameState() {
 
 function addPlayer(g, id, name) {
   if (g.phase !== 'lobby') throw new Error('Game already started');
-  if (g.players.length >= 4) throw new Error('Room is full (4 players)');
+  if (g.players.length >= 6) throw new Error('Room is full (6 players)');
   g.players.push({ id, name, window: Array(CELLS).fill(null), pattern: null, choices: [], favor: 0, secret: null, connected: true, placed: false, toolUsed: false, reserve: [], placedReserve: false });
 }
 
@@ -95,6 +97,7 @@ function start(g) {
   if (g.phase !== 'lobby') throw new Error('Already started');
   if (g.players.length < 1) throw new Error('Need players');
   g.active = M.activeModules(g);
+  if (g.players.length === 6 && !M.on(g, 'focal') && !M.on(g, 'rareGlass')) throw new Error('With 6 players, tick Focal points or Rare glass: there are only 5 secret colors');
   // Snapshot the pattern set for this game: built-in, custom (user-entered), or both.
   const set = g.patternSet || 'original';
   const list = [...(set !== 'custom' ? PATTERNS : []), ...(set !== 'original' ? customPatterns : [])];
@@ -117,14 +120,19 @@ function start(g) {
     if (M.on(g, 'inspiration')) { p.insp = insps[i % insps.length]; p.inspUsed = false; }
     if (M.on(g, 'flourish')) p.flourishOffer = flo.splice(0, 2);
     p.flourishes = [];
+    p.appHand = []; p.appCells = []; p.appCovered = [];
   });
   // Public objectives: Rivalry takes one of the three slots; Mirror shuffles its cards in and guarantees one.
   // Smoke glass takes one slot for a gray-dice objective. Mirror cards never come with the objective they clash with.
   const std = shuffle(Object.keys(OBJECTIVES)), mir = shuffle(Object.keys(M.MIRROR_OBJECTIVES));
-  const nPub = 3 - (M.on(g, 'rivalry') ? 1 : 0);
+  // Neighbor objectives leave just 1 normal objective. Toil works like Mirror (shuffled in, one guaranteed).
+  const nPub = M.on(g, 'neighbors') ? 1 : 3 - (M.on(g, 'rivalry') ? 1 : 0);
+  const toil = shuffle(Object.keys(M.TOIL_OBJECTIVES).filter((id) => !M.TOIL_OBJECTIVES[id].module || M.on(g, M.TOIL_OBJECTIVES[id].module)));
   const objs = M.on(g, 'smoke') ? [shuffle(Object.keys(M.SMOKE_OBJECTIVES))[0]] : [];
   if (M.on(g, 'mirror')) objs.push(mir[0]);
-  for (const id of shuffle([...std, ...(M.on(g, 'mirror') ? mir.slice(1) : [])])) {
+  if (M.on(g, 'toil')) objs.push(toil[0]);
+  objs.splice(nPub);
+  for (const id of shuffle([...std, ...(M.on(g, 'mirror') ? mir.slice(1) : []), ...(M.on(g, 'toil') ? toil.slice(1) : [])])) {
     if (objs.length >= nPub) break;
     const clash = objs.some((o) => (M.CLASHES[o] || []).includes(id) || (M.CLASHES[id] || []).includes(o));
     if (!clash) objs.push(id);
@@ -133,6 +141,19 @@ function start(g) {
   g.rivals = M.on(g, 'rivalry') ? shuffle([...Object.keys(M.RIVALS), ...(M.on(g, 'smoke') ? Object.keys(M.SMOKE_RIVALS) : [])]).slice(0, 1) : [];
   g.pioneers = M.on(g, 'pioneer') ? shuffle(Object.keys(M.PIONEERS)).slice(0, 3) : [];
   g.claims = {};
+  // Neighbor objectives: card k sits between player k (their right column) and player k+1 (their left column).
+  const nb = shuffle(Object.keys(M.NEIGHBOR_OBJECTIVES));
+  g.neighborCards = M.on(g, 'neighbors') ? g.players.map((_, k) => nb[k % nb.length]) : [];
+  // Apprentices: a deck and a face-up discard pile (favor cards are left out when nobody has favor).
+  const noFavor = M.on(g, 'oldMaster') && !M.on(g, 'rareGlass') && !M.on(g, 'inspiration');
+  g.appDeck = M.on(g, 'apprentice') ? shuffle(Object.keys(M.APPRENTICES).filter((id) => !(noFavor && M.APPRENTICES[id].favor))) : [];
+  g.appDiscard = g.appDeck.length ? [g.appDeck.pop()] : [];
+  // Ustad board: 6 slots, each with a color entry and a value entry; 4+ players get a second Ustad die per slot.
+  if (M.on(g, 'masterwork')) {
+    const syms = shuffle(Object.keys(M.USTAD)), cols = shuffle([...COLORS, '*']), vals = shuffle([1, 2, 3, 4, 5, 6]);
+    const mk = (sym) => ({ id: g.nextDieId++, color: 'O', value: 0, sym, rot: 0 });
+    g.ustad = syms.map((sym, k) => ({ sym, color: cols[k], value: vals[k], colorFilled: null, valueFilled: null, favor: M.USTAD_FAVOR[k], masters: g.players.length >= 4 ? [mk(sym), mk(sym)] : [mk(sym)] }));
+  } else g.ustad = [];
   // Tools: reserves swap Stir the Kiln for their own tools; smoke takes one slot; rare glass replaces one tool;
   // the Old Master's difficulty sets how many tools you get (1 = hardest).
   let nTools = M.on(g, 'oldMaster') ? Math.min(5, Math.max(1, +g.soloTools || 3)) : 3;
@@ -153,7 +174,7 @@ function start(g) {
     // Smoke glass bag: fewer colored dice, and some gray ones mixed in.
     const N = g.players.length;
     g.bag = shuffle([...COLORS.flatMap((c) => Array(4 * N + 2).fill(c)), ...Array(N + 2).fill('S')]);
-  } else g.bag = shuffle(COLORS.flatMap((c) => Array(18).fill(c)));
+  } else g.bag = shuffle(COLORS.flatMap((c) => Array(Math.max(18, 4 * g.players.length + 2)).fill(c)));
   g.firstPlayer = Math.floor(Math.random() * g.players.length);
   log(g, 'Everyone picks a window pattern.');
 }
@@ -167,6 +188,12 @@ function choosePattern(g, pi, patternId, keep) {
   // Solo vs the Old Master: tools are paid with dice, so no favor (unless Rare glass or Inspiration need it).
   if (M.on(g, 'oldMaster') && !M.on(g, 'rareGlass') && !M.on(g, 'inspiration')) p.favor = 0;
   if (p.insp === 'thrift') p.favor = Math.max(0, p.favor - 1);
+  // Apprentices: 2 open squares of your window become apprentice squares, and the window gives 1 less favor.
+  if (M.on(g, 'apprentice')) {
+    const pat = g.patterns[id], open = shuffle([...Array(CELLS).keys()].filter((i) => !patternCell(pat, i)));
+    p.appCells = (open.length >= 2 ? open : shuffle([...Array(CELLS).keys()])).slice(0, 2);
+    p.favor = Math.max(0, p.favor - 1);
+  }
   // Flourish: every pattern you keep earns a favor token now, and scores (or costs) its points at the end.
   if (p.flourishOffer) { p.flourishes = p.flourishOffer.filter((f) => Array.isArray(keep) && keep.includes(f)); p.favor += p.flourishes.length; }
   if (g.players.every((x) => x.pattern !== null)) beginRound(g, 1);
@@ -191,7 +218,7 @@ function beginRound(g, n) {
 }
 
 function resetTurn(g) {
-  g.players.forEach((p) => { p.placed = false; p.placedReserve = false; p.toolUsed = false; p.extraPlace = false; }); g.lock = null;
+  g.players.forEach((p) => { p.placed = false; p.placedReserve = false; p.toolUsed = false; p.extraPlace = false; p.appTurn = false; p.turnIgnoreColor = false; p.turnIgnoreValue = false; p.extraDraft = false; p.freeTool = false; }); g.lock = null;
   g.deadline = g.mode === 'timed' && g.phase === 'playing' ? Date.now() + TURN_MS : null;
 }
 
@@ -238,6 +265,7 @@ function useFavor(g, p, toolId, a = {}) {
     if (d.id === a.dieId) throw new Error('You cannot pay with the die the tool changes');
     return () => { g.pool = g.pool.filter((x) => x.id !== d.id); t.gone = true; t.used = true; p.toolUsed = true; log(g, `${p.name} gave up a ${COLOR_NAMES[d.color]} die to use ${TOOLS[toolId].name}.`); };
   }
+  if (p.freeTool) return () => { p.freeTool = false; t.used = true; p.toolUsed = true; log(g, `${p.name} used ${TOOLS[toolId].name} (free).`); };
   const normal = t.used ? 2 : 1, thrift = p.insp === 'thrift' && !p.thriftUsed && normal === 2;
   const cost = thrift ? 1 : normal;
   if (p.favor < cost) throw new Error(`Needs ${cost} favor token${cost > 1 ? 's' : ''}`);
@@ -257,7 +285,7 @@ function act(g, pi, a) {
     const d = p.reserve.find((x) => x.id === a.dieId); if (!d) throw new Error('Die not in your reserve');
     const err = checkPlacement(p.window, pat, d, a.cell, { smoke: g.smokeBoard });
     if (err) throw new Error(err);
-    p.window[a.cell] = d; p.reserve = p.reserve.filter((x) => x.id !== d.id); p.placedReserve = true;
+    p.window[a.cell] = d; p.reserve = p.reserve.filter((x) => x.id !== d.id); p.placedReserve = true; covered(g, p, a.cell);
     log(g, `${p.name} placed a ${COLOR_NAMES[d.color]} ${d.value} from their reserve.`);
     return;
   }
@@ -266,16 +294,18 @@ function act(g, pi, a) {
     const insp = a.insp && a.insp === p.insp ? a.insp : null;
     if (insp && p.inspUsed) throw new Error('You already used your inspiration');
     if (insp && !['haste', 'insight', 'colorist'].includes(insp)) throw new Error('That inspiration is not used while placing');
-    if (p.placed && insp !== 'haste') throw new Error('You already placed a die this turn');
+    const extra = p.placed && insp !== 'haste' && p.extraDraft;
+    if (p.placed && insp !== 'haste' && !extra) throw new Error('You already placed a die this turn');
     if (g.lock && g.lock !== a.dieId) throw new Error('You must draft the die you changed');
     const d = poolDie(a.dieId);
     let commit = null;
     if (a.tool === 'loose') commit = useFavor(g, p, 'loose', a);
-    const err = checkPlacement(p.window, pat, d, a.cell, { noAdj: a.tool === 'loose' && p.window.some(Boolean), smoke: g.smokeBoard, ignoreValue: insp === 'insight', ignoreColor: insp === 'colorist' });
+    const err = checkPlacement(p.window, pat, d, a.cell, { noAdj: a.tool === 'loose' && p.window.some(Boolean), smoke: g.smokeBoard, ignoreValue: insp === 'insight' || p.turnIgnoreValue, ignoreColor: insp === 'colorist' || p.turnIgnoreColor });
     if (err) throw new Error(err);
     if (commit) commit();
     if (insp) { p.inspUsed = true; log(g, `${p.name} used ${M.INSPIRATIONS[insp].name}.`); }
-    p.window[a.cell] = d; g.pool = g.pool.filter((x) => x.id !== d.id); p.placed = true; g.lock = null;
+    if (extra) p.extraDraft = false;
+    p.window[a.cell] = d; g.pool = g.pool.filter((x) => x.id !== d.id); p.placed = true; g.lock = null; covered(g, p, a.cell);
     log(g, `${p.name} placed a ${COLOR_NAMES[d.color]} ${d.value}.`);
     return;
   }
@@ -288,9 +318,54 @@ function act(g, pi, a) {
     if (p.favor < cost) throw new Error(`That rare die costs ${cost} favor here`);
     const err = checkPlacement(p.window, pat, d, a.cell, { smoke: g.smokeBoard });
     if (err) throw new Error(err);
-    p.favor -= cost; p.window[a.cell] = d; g.rare = g.rare.filter((x) => x.id !== d.id);
+    p.favor -= cost; p.window[a.cell] = d; g.rare = g.rare.filter((x) => x.id !== d.id); covered(g, p, a.cell);
     log(g, `${p.name} placed a rare ${d.value} (${cost} favor).`);
     if (!g.rare.length) g.rare = [...Array(M.RARE_SLOTS)].map(() => ({ id: g.nextDieId++, color: 'W', value: d6() }));
+    return;
+  }
+  if (a.type === 'master') {
+    // Ustad dice: give your drafted die to a matching open entry, take that slot's Ustad die and place it.
+    if (!M.on(g, 'masterwork')) throw new Error('No Ustad dice in this game');
+    if (p.placed) throw new Error('You already placed a die this turn');
+    if (g.lock && g.lock !== a.dieId) throw new Error('You must draft the die you changed');
+    const d = poolDie(a.dieId), slot = g.ustad[a.slot];
+    if (!slot || !slot.masters.length) throw new Error('No Ustad die left in that slot');
+    if (a.entry === 'color') { if (slot.colorFilled) throw new Error('That entry is taken'); if (slot.color !== '*' && d.color !== slot.color) throw new Error(`That entry needs a ${COLOR_NAMES[slot.color]} die`); if (d.color === 'S') throw new Error('Gray dice cannot fill an Ustad entry'); }
+    else if (a.entry === 'value') { if (slot.valueFilled) throw new Error('That entry is taken'); if (d.value !== slot.value) throw new Error(`That entry needs a ${slot.value}`); }
+    else throw new Error('Pick the color or value entry');
+    const m = { ...slot.masters[0], rot: ((+a.rot || 0) % 4 + 4) % 4 };
+    const err = checkPlacement(p.window, pat, m, a.cell, { ignoreValue: true, smoke: g.smokeBoard });
+    if (err) throw new Error(err);
+    slot.masters.shift(); slot[a.entry + 'Filled'] = d;
+    g.pool = g.pool.filter((x) => x.id !== d.id); p.window[a.cell] = m; p.placed = true; g.lock = null; p.favor += slot.favor;
+    log(g, `${p.name} took the Ustad die ${M.USTAD[m.sym].name}${slot.favor ? ` (+${slot.favor} favor)` : ''}.`);
+    covered(g, p, a.cell);
+    return;
+  }
+  if (a.type === 'appPick') {
+    // Keep one of the two offered apprentice cards (the other is discarded), or take the face-up discard.
+    if (!p.appOffer) throw new Error('No apprentice card to take');
+    if (a.choice === 'discard') { if (!g.appDiscard.length) throw new Error('The discard pile is empty'); p.appHand.push(g.appDiscard.pop()); g.appDeck.push(...p.appOffer); }
+    else { const k = +a.choice; if (!p.appOffer[k]) throw new Error('Pick a card'); p.appHand.push(p.appOffer[k]); p.appOffer.filter((_, j) => j !== k).forEach((c) => g.appDiscard.push(c)); }
+    p.appOffer = null; log(g, `${p.name} took an apprentice card.`);
+    return;
+  }
+  if (a.type === 'appUse') {
+    const id = a.card, card = M.APPRENTICES[id];
+    if (!card || !p.appHand.includes(id) || card.use !== 'discard') throw new Error('You cannot use that card');
+    const done = () => { p.appHand.splice(p.appHand.indexOf(id), 1); g.appDiscard.push(id); log(g, `${p.name} used the apprentice card ${card.name}.`); };
+    if (card.die) {
+      if (p.placed) throw new Error('Use this before drafting');
+      const d = poolDie(a.dieId);
+      if (id === 'nudge') { const v = d.value + (a.dir > 0 ? 1 : -1); if (v < 1 || v > 6) throw new Error('Cannot go past 1 or 6'); d.value = v; }
+      else if (id === 'flip') d.value = 7 - d.value; else d.value = d6();
+      g.lock = d.id;
+    } else if (id === 'freeColor') p.turnIgnoreColor = true;
+    else if (id === 'freeValue') p.turnIgnoreValue = true;
+    else if (id === 'extraDraft') p.extraDraft = true;
+    else if (id === 'favor') p.favor += 2;
+    else if (id === 'freeTool') p.freeTool = true;
+    done();
     return;
   }
   if (a.type === 'inspire') {
@@ -381,6 +456,7 @@ function endTurn(g, quiet) {
   for (const id of g.pioneers || []) {
     if (g.claims[id] === undefined && M.PIONEERS[id].met(p.window)) { g.claims[id] = current(g); log(g, `${p.name} claimed the pioneer goal ${M.PIONEERS[id].name} (${M.PIONEERS[id].pts} pts).`); }
   }
+  if (p.appOffer) { p.appHand.push(p.appOffer[0]); p.appOffer.slice(1).forEach((c) => g.appDiscard.push(c)); p.appOffer = null; }
   g.turn++; resetTurn(g);
   if (g.turn >= g.order.length) {
     g.track.push(g.pool); g.pool = [];
@@ -389,6 +465,22 @@ function endTurn(g, quiet) {
   }
 }
 
+// Apprentices: covering an apprentice square (once per square, one card per turn) offers the top 2 cards.
+function covered(g, p, cell) {
+  if (!M.on(g, 'apprentice') || !(p.appCells || []).includes(cell) || p.appCovered.includes(cell) || p.appTurn) return;
+  p.appCovered.push(cell); p.appTurn = true;
+  if (g.appDeck.length < 2) { const keep = g.appDiscard.pop(); g.appDeck.unshift(...shuffle(g.appDiscard)); g.appDiscard = keep ? [keep] : []; }
+  p.appOffer = [g.appDeck.pop(), g.appDeck.pop()].filter(Boolean);
+  if (!p.appOffer.length) p.appOffer = null;
+}
+function neighborScores(g) {
+  const out = g.players.map(() => []), N = g.players.length;
+  (g.neighborCards || []).forEach((id, k) => {
+    const j = (k + 1) % N, pts = M.NEIGHBOR_OBJECTIVES[id].score(M.rightCol(g.players[k].window), M.leftCol(g.players[j].window));
+    out[k].push({ id, with: j, side: 'right', pts }); out[j].push({ id, with: k, side: 'left', pts });
+  });
+  return out;
+}
 function rivalScores(g) {
   return (g.rivals || []).map((id) => { const metrics = g.players.map((p) => RIVAL(id).metric(p.window)); return { id, metrics, pts: M.rankPoints(metrics) }; });
 }
@@ -408,9 +500,12 @@ function scorePlayer(g, p, rs = rivalScores(g)) {
   const pio = (g.pioneers || []).filter((id) => g.claims[id] === pi).reduce((s, id) => s + M.PIONEERS[id].pts, 0);
   const flo = (p.flourishes || []).map((id) => ({ id, done: M.flourishDone(w, M.FLOURISHES[id]), pts: M.FLOURISHES[id].pts })).map((f) => ({ ...f, pts: f.done ? f.pts : -f.pts }));
   const priv = privScore(p);
+  const ustad = M.ustadScore(w);
+  const app = (p.appHand || []).filter((id) => M.APPRENTICES[id].use === 'score').reduce((s, id) => s + M.APPRENTICES[id].score(w), 0);
+  const nbr = (neighborScores(g)[pi] || []).reduce((s, x) => s + x.pts, 0);
   const empty = w.filter((d) => !d).length * (M.on(g, 'oldMaster') ? 3 : 1);
-  const total = pub.reduce((s, x) => s + x.pts, 0) + riv.reduce((s, x) => s + x.pts, 0) + pio + flo.reduce((s, x) => s + x.pts, 0) + priv + p.favor - empty;
-  return { name: p.name, pub, riv, pio, flo, priv, favor: p.favor, empty: -empty, total };
+  const total = pub.reduce((s, x) => s + x.pts, 0) + riv.reduce((s, x) => s + x.pts, 0) + pio + flo.reduce((s, x) => s + x.pts, 0) + priv + ustad + app + nbr + p.favor - empty;
+  return { name: p.name, pub, riv, pio, flo, priv, ustad, app, nbr, favor: p.favor, empty: -empty, total };
 }
 
 function finish(g) {
@@ -436,6 +531,9 @@ function view(g, pi) {
     rare: g.rare || [],
     oldMaster: M.on(g, 'oldMaster') ? { target: g.target !== undefined ? g.target : oldMasterScore(g), won: g.won, soloTools: +g.soloTools || 3 } : null,
     soloTools: +g.soloTools || 3,
+    ustad: (g.ustad || []).map((sl) => ({ sym: sl.sym, name: M.USTAD[sl.sym].name, text: M.USTAD[sl.sym].text, dirs: M.USTAD[sl.sym].dirs, color: sl.color, value: sl.value, colorFilled: sl.colorFilled, valueFilled: sl.valueFilled, favor: sl.favor, left: sl.masters.length, next: sl.masters[0] || null })),
+    neighbors: (neighborScores(g)[pi] || []).map((x) => ({ ...x, name: M.NEIGHBOR_OBJECTIVES[x.id].name, text: M.NEIGHBOR_OBJECTIVES[x.id].text })),
+    appDiscardTop: g.appDiscard && g.appDiscard.length ? { id: g.appDiscard[g.appDiscard.length - 1], ...M.APPRENTICES[g.appDiscard[g.appDiscard.length - 1]], score: undefined } : null,
     pioneers: (g.pioneers || []).map((id) => ({ id, name: M.PIONEERS[id].name, text: M.PIONEERS[id].text, pts: M.PIONEERS[id].pts, claimedBy: g.claims[id] === undefined ? null : g.claims[id], mineMet: g.players[pi] ? M.PIONEERS[id].met(g.players[pi].window) : false })),
     secretScore: g.players[pi] ? privScore(g.players[pi]) : 0,
     tools: g.tools.map((t) => ({ ...t, name: TOOLS[t.id].name, text: TOOLS[t.id].text, cost: t.used ? 2 : 1, color: M.TOOL_COLORS[t.id] })),
@@ -448,6 +546,11 @@ function view(g, pi) {
       rareSecret: (i === pi || g.phase === 'ended') && p.rareSecret ? { id: p.rareSecret, name: M.RARE_SECRETS[p.rareSecret].name, text: M.RARE_SECRETS[p.rareSecret].text } : null,
       insp: p.insp ? { id: p.insp, ...M.INSPIRATIONS[p.insp], used: !!p.inspUsed } : null,
       thriftUsed: !!p.thriftUsed,
+      appCells: p.appCells || [], appCovered: p.appCovered || [],
+      appHand: i === pi || g.phase === 'ended' ? (p.appHand || []).map((id) => ({ id, name: M.APPRENTICES[id].name, text: M.APPRENTICES[id].text, use: M.APPRENTICES[id].use, die: !!M.APPRENTICES[id].die, pts: M.APPRENTICES[id].use === 'score' ? M.APPRENTICES[id].score(p.window) : null })) : (p.appHand || []).map(() => null),
+      appOffer: i === pi && p.appOffer ? p.appOffer.map((id) => ({ id, name: M.APPRENTICES[id].name, text: M.APPRENTICES[id].text, use: M.APPRENTICES[id].use })) : null,
+      turnFlags: i === pi ? { ignoreColor: !!p.turnIgnoreColor, ignoreValue: !!p.turnIgnoreValue, extraDraft: !!p.extraDraft, freeTool: !!p.freeTool } : null,
+      ustadMet: p.window.map((d, k) => (d && d.sym ? M.ustadMet(p.window, k) : null)),
       flourishOffer: i === pi && g.phase === 'choosing' && p.flourishOffer ? p.flourishOffer.map((id) => ({ id, ...M.FLOURISHES[id] })) : [],
       flourishes: i === pi || g.phase === 'ended' ? (p.flourishes || []).map((id) => ({ id, ...M.FLOURISHES[id], done: M.flourishDone(p.window, M.FLOURISHES[id]) })) : (p.flourishes || []).map(() => null),
       choices: i === pi ? p.choices.map((id) => g.patterns[id]) : [],

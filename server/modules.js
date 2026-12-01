@@ -21,6 +21,10 @@ const MODULES = {
   smoke: { name: 'Smoke glass', text: 'A gray smoke die joins the pool every round. Gray dice can sit next to any color but never on a colored square or beside another gray die, and a placement card limits where they go. One tool and one public objective use them.', why: () => null },
   rareGlass: { name: 'Rare glass', text: 'A board of 3 rare iridescent dice replaces one tool. Pay favor to take one and place it ignoring color rules (values still apply); one per window. Secret colors are replaced by rare-glass secrets.', why: (g) => (g.modules && g.modules.focal ? 'Rare glass and Focal points both replace secret colors, so only one can be used' : null) },
   inspiration: { name: 'Inspiration', text: 'Everyone gets a personal ability card, used once per round or once per game.', why: () => null },
+  apprentice: { name: 'Apprentices', text: 'Every window gets 2 apprentice squares (and 1 less favor). Cover one with a die to take an apprentice card: keep 1 of the top 2, or take the face-up discard. Cards are one-time boosts or end-game bonuses.', why: () => null },
+  masterwork: { name: 'Ustad dice', text: 'Instead of placing a drafted die, you may give it to an open slot on the Ustad board that matches its color or value, and take that slot\'s orange Ustad die (plus favor). Place it with its arrows pointing where you like: +5 if the dice it points at meet its rule at the end, −2 if not.', why: () => null },
+  toil: { name: 'Toil objectives', text: 'Hard-won cards join the public objectives (at least one is dealt).', why: () => null },
+  neighbors: { name: 'Neighbor objectives', text: 'Only 1 normal public objective. Each pair of neighbors shares a card scored on the touching columns of their two windows; both score it.', why: (g) => (g.players.length < 3 ? 'Neighbor objectives need at least 3 players, so every window has two neighbors' : null) },
   oldMaster: { name: 'Solo vs the Old Master', text: 'Solo only. Draft 4 dice a round over 2 turns; you may pay for a tool by giving up a pool die of its color. Beat the total of the dice left on the round track. Empty squares cost 3.', why: (g) => (g.players.length !== 1 ? 'The Old Master is a solo challenge: it needs exactly 1 player' : g.modules && g.modules.reserve ? 'The Old Master uses its own 4-dice draft, so it can\'t be played with Private reserves' : null) },
 };
 // Mirror cards that clash with a standard objective (they can't both score well).
@@ -168,13 +172,81 @@ const INSPIRATIONS = {
 // Each tool has a color: in a solo game you can pay for it by giving up a pool die of that color.
 const TOOL_COLORS = { chisel: 'P', recast: 'R', flip: 'G', leadKnife: 'B', file: 'Y', swapTrack: 'P', stir: 'B', loose: 'Y', resSwap: 'G', resRoll: 'R', resFresh: 'Y', smokeMatch: 'B', smokeEcho: 'R', smokeSwap: 'G' };
 
+// ---------- Apprentices ----------
+// use: 'discard' cards are one-time boosts; 'score' cards stay with you and score at the end.
+const APPRENTICES = {
+  freeColor: { name: 'Steady Hand', text: 'This turn, your drafted die may ignore the color of its square.', use: 'discard' },
+  freeValue: { name: 'Keen Eye', text: 'This turn, your drafted die may ignore the value of its square.', use: 'discard' },
+  extraDraft: { name: 'Quick Hands', text: 'This turn, you may place one more drafted die.', use: 'discard' },
+  reroll: { name: 'Second Firing', text: 'Reroll a pool die; you must then draft it.', use: 'discard', die: true },
+  flip: { name: 'Turn It Over', text: 'Flip a pool die to its opposite face; you must then draft it.', use: 'discard', die: true },
+  nudge: { name: 'Gentle Tap', text: 'Raise or lower a pool die by 1; you must then draft it.', use: 'discard', die: true },
+  favor: { name: 'Patron\'s Gift', text: 'Gain 2 favor.', use: 'discard', favor: true },
+  freeTool: { name: 'Borrowed Tools', text: 'Your next tool this turn costs no favor.', use: 'discard', favor: true },
+  sixes: { name: 'Bright Kiln', text: 'At the end: 2 points for each 6 in your window.', use: 'score', score: (w) => 2 * w.filter((d) => d && d.value === 6).length },
+  ones: { name: 'Night Kiln', text: 'At the end: 2 points for each 1 in your window.', use: 'score', score: (w) => 2 * w.filter((d) => d && d.value === 1).length },
+  corners: { name: 'Cornerstones', text: 'At the end: 2 points for each filled corner.', use: 'score', score: (w) => 2 * [0, 4, 15, 19].filter((i) => w[i]).length },
+  fullRows: { name: 'Steady Rows', text: 'At the end: 3 points for each full row.', use: 'score', score: (w) => 3 * range(ROWS).filter((r) => full(w, range(COLS).map((c) => idx(r, c)))).length },
+};
+
+// ---------- Ustad (masterwork) dice ----------
+// Arrows point at side-by-side squares. dirs are for rotation 0; each rotation turns them a quarter clockwise.
+const DIRS = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // up, right, down, left
+const USTAD = {
+  pairC: { name: 'Twin Colors', text: 'The two dice it points at share a color', dirs: [1, 3], rule: 'sameColor' },
+  pairV: { name: 'Twin Values', text: 'The two dice it points at share a value', dirs: [1, 3], rule: 'sameValue' },
+  bendC: { name: 'Bent Colors', text: 'The two dice it points at share a color', dirs: [0, 1], rule: 'sameColor' },
+  bendV: { name: 'Bent Values', text: 'The two dice it points at share a value', dirs: [0, 1], rule: 'sameValue' },
+  spread: { name: 'Spread', text: 'The three dice it points at all have different values', dirs: [1, 2, 3], rule: 'diffValue' },
+  prism: { name: 'Prism', text: 'The four dice around it all have different colors', dirs: [0, 1, 2, 3], rule: 'diffColor' },
+};
+const USTAD_FAVOR = [2, 2, 2, 2, 1, 0];
+function ustadTargets(i, sym, rot) {
+  const [r, c] = rc(i);
+  return USTAD[sym].dirs.map((k) => DIRS[(k + rot) % 4]).map(([a, b]) => (inside(r + a, c + b) ? idx(r + a, c + b) : -1));
+}
+function ustadMet(w, i) {
+  const d = w[i], t = ustadTargets(i, d.sym, d.rot || 0);
+  if (t.some((j) => j < 0 || !w[j])) return false;
+  const ds = t.map((j) => w[j]), key = (x, k) => (k === 'value' && x.sym ? 'u' + x.sym : x[k]);
+  const rule = USTAD[d.sym].rule;
+  if (rule === 'sameColor') return ds.every((x) => x.color === ds[0].color);
+  if (rule === 'sameValue') return ds.every((x) => key(x, 'value') === key(ds[0], 'value'));
+  if (rule === 'diffValue') return new Set(ds.map((x) => key(x, 'value'))).size === ds.length;
+  return new Set(ds.map((x) => x.color)).size === ds.length;
+}
+const ustadScore = (w) => w.reduce((s, d, i) => s + (d && d.sym ? (ustadMet(w, i) ? 5 : -2) : 0), 0);
+
+// ---------- Toil objectives: join the public objective deck ----------
+const diagLines = () => [[0, 6, 12, 18], [1, 7, 13, 19], [3, 7, 11, 15], [4, 8, 12, 16]];
+const TOIL_OBJECTIVES = {
+  toilDiag: { name: 'Slanted Panes', text: 'Full corner-to-corner lines of 4 dice with no repeated value', pts: '5 each', score: (w) => 5 * diagLines().filter((l) => l.every((i) => w[i]) && new Set(l.map((i) => w[i].sym ? 'u' + w[i].sym : w[i].value)).size === 4).length },
+  toilClimb: { name: 'Climbing Columns', text: 'Full columns whose values rise or fall from top to bottom', pts: '4 each', score: (w) => 4 * range(COLS).filter((c) => { const v = range(ROWS).map((r) => w[idx(r, c)]); if (!v.every((d) => d && !d.sym)) return false; const x = v.map((d) => d.value); return x.every((y, k) => !k || y > x[k - 1]) || x.every((y, k) => !k || y < x[k - 1]); }).length },
+  toilHeavy: { name: 'Heavy Rows', text: 'Full rows adding up to 20 or more', pts: '4 each', score: (w) => 4 * range(ROWS).filter((r) => { const l = range(COLS).map((c) => w[idx(r, c)]); return l.every(Boolean) && l.reduce((s, d) => s + d.value, 0) >= 20; }).length },
+  toilUstad: { name: 'Ustad\'s Circle', text: 'Dice side by side with an orange Ustad die', pts: '2 each', module: 'masterwork', score: (w) => 2 * range(CELLS).filter((i) => w[i] && !w[i].sym && orth(i).some((j) => w[j] && w[j].sym)).length },
+};
+
+// ---------- Neighbor objectives: scored on two touching columns (mine on the right, theirs on the left) ----------
+const tally = (ds, key) => { const m = {}; ds.forEach((d) => { if (d && !d.sym) m[d[key]] = (m[d[key]] || 0) + 1; }); return Object.values(m); };
+const NEIGHBOR_OBJECTIVES = {
+  colorChord: { name: 'Color Chord', text: '4 points for each color found 3 times across the two columns, 8 if 4 or more times', score: (a, b) => tally([...a, ...b], 'color').reduce((s, n) => s + (n >= 4 ? 8 : n === 3 ? 4 : 0), 0) },
+  valueChord: { name: 'Value Chord', text: '4 points for each value found 3 times across the two columns, 8 if 4 or more times', score: (a, b) => tally([...a, ...b], 'value').reduce((s, n) => s + (n >= 4 ? 8 : n === 3 ? 4 : 0), 0) },
+  colorBridge: { name: 'Color Bridge', text: '3 points for each row where the two touching dice share a color', score: (a, b) => 3 * range(ROWS).filter((r) => a[r] && b[r] && a[r].color === b[r].color).length },
+  valueBridge: { name: 'Value Bridge', text: '3 points for each row where the two touching dice share a value', score: (a, b) => 3 * range(ROWS).filter((r) => a[r] && b[r] && !a[r].sym && a[r].value === b[r].value).length },
+  fewColors: { name: 'Narrow Palette', text: 'Both columns full: 3 / 7 / 16 points for using only 4 / 3 / 2 colors', score: (a, b) => { const all = [...a, ...b]; if (!all.every(Boolean)) return 0; const n = new Set(all.map((d) => d.color)).size; return { 4: 3, 3: 7, 2: 16 }[n] || 0; } },
+  balance: { name: 'Balanced Arch', text: 'Both columns full and adding up to the same total: 10 points', score: (a, b) => (a.every(Boolean) && b.every(Boolean) && a.reduce((s, d) => s + d.value, 0) === b.reduce((s, d) => s + d.value, 0) ? 10 : 0) },
+};
+const rightCol = (w) => range(ROWS).map((r) => w[idx(r, COLS - 1)]);
+const leftCol = (w) => range(ROWS).map((r) => w[idx(r, 0)]);
+
 // ---------- Focal points: replace secret colors ----------
 const FOCALS = {
   lotus: { name: 'Lotus', cells: [2, 6, 7, 8, 12] },
   lanterns: { name: 'Lanterns', cells: [0, 4, 12, 15, 19] },
+  ghat: { name: 'Ghat', cells: [15, 16, 17, 18, 19] },
   ascent: { name: 'Ascent', cells: [3, 7, 9, 11, 15] },
   pillars: { name: 'Pillars', cells: [5, 9, 10, 14, 17] },
   jharokha: { name: 'Jharokha', cells: [1, 2, 3, 11, 13] },
 };
 
-module.exports = { CLASHES, SMOKE_BOARDS, SMOKE_OBJECTIVES, SMOKE_RIVALS, RARE_BOARDS, RARE_SLOTS, RARE_SECRETS, rareAt, INSPIRATIONS, TOOL_COLORS, MODULES, activeModules, on, moduleView, RIVALS, rankPoints, PIONEERS, FLOURISHES, flourishDone, MIRROR_OBJECTIVES, FOCALS };
+module.exports = { APPRENTICES, USTAD, USTAD_FAVOR, ustadTargets, ustadMet, ustadScore, TOIL_OBJECTIVES, NEIGHBOR_OBJECTIVES, rightCol, leftCol, CLASHES, SMOKE_BOARDS, SMOKE_OBJECTIVES, SMOKE_RIVALS, RARE_BOARDS, RARE_SLOTS, RARE_SECRETS, rareAt, INSPIRATIONS, TOOL_COLORS, MODULES, activeModules, on, moduleView, RIVALS, rankPoints, PIONEERS, FLOURISHES, flourishDone, MIRROR_OBJECTIVES, FOCALS };
