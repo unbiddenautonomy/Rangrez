@@ -166,7 +166,7 @@ function score(g, p, pat, d, i, level) {
   return s;
 }
 
-const legal = (g, p, pat, d, i, extra = {}) => !checkPlacement(p.window, pat, d, i, { smoke: g.smokeBoard, ...extra });
+const legal = (g, p, pat, d, i, extra = {}) => !checkPlacement(p.window, pat, d, i, { smoke: g.smokeBoard, anywhere: on(g, 'karigar'), ...extra });
 
 function bestPlacement(g, p, pat, dice, level, extra = {}) {
   let best = null;
@@ -258,13 +258,18 @@ function dieChanges(g, p, level) {
   if (st.tools && !p.toolUsed && !on(g, 'oldMaster')) {
     for (const t of g.tools) {
       if (t.gone) continue;
-      const normal = t.used ? 2 : 1, cost = p.freeTool ? 0 : p.insp === 'thrift' && !p.thriftUsed && normal === 2 ? 1 : normal;
-      if (!reserveOk(cost)) continue;
+      // Karigar: no favor, each tool has 3 uses and every unused use scores 1 point at the end.
+      let pts;
+      if (p.toolLeft) { if (!(p.toolLeft[t.id] > 0)) continue; pts = 1; } else {
+        const normal = t.used ? 2 : 1, cost = p.freeTool ? 0 : p.insp === 'thrift' && !p.thriftUsed && normal === 2 ? 1 : normal;
+        if (!reserveOk(cost)) continue;
+        pts = cost * favorPt;
+      }
       for (const d of g.pool) {
-        if (t.id === 'chisel') for (const dir of [1, -1]) { const v = d.value + dir; if (v >= 1 && v <= 6) out.push({ act: { type: 'tool', tool: 'chisel', dieId: d.id, dir }, die: d, dice: [{ ...d, value: v }], cost: cost * favorPt }); }
-        if (t.id === 'flip') out.push({ act: { type: 'tool', tool: 'flip', dieId: d.id }, die: d, dice: [{ ...d, value: 7 - d.value }], cost: cost * favorPt });
-        if (t.id === 'recast' && st.recast) out.push({ act: { type: 'tool', tool: 'recast', dieId: d.id }, die: d, dice: [1, 2, 3, 4, 5, 6].map((v) => ({ ...d, value: v })), cost: cost * favorPt });
-        if (t.id === 'swapTrack' && st.recast) g.track.forEach((r, k) => r.forEach((td) => out.push({ act: { type: 'tool', tool: 'swapTrack', dieId: d.id, trackRound: k, trackDieId: td.id }, die: td, dice: [td], cost: cost * favorPt })));
+        if (t.id === 'chisel') for (const dir of [1, -1]) { const v = d.value + dir; if (v >= 1 && v <= 6) out.push({ act: { type: 'tool', tool: 'chisel', dieId: d.id, dir }, die: d, dice: [{ ...d, value: v }], cost: pts }); }
+        if (t.id === 'flip') out.push({ act: { type: 'tool', tool: 'flip', dieId: d.id }, die: d, dice: [{ ...d, value: 7 - d.value }], cost: pts });
+        if (t.id === 'recast' && st.recast) out.push({ act: { type: 'tool', tool: 'recast', dieId: d.id }, die: d, dice: [1, 2, 3, 4, 5, 6].map((v) => ({ ...d, value: v })), cost: pts });
+        if (t.id === 'swapTrack' && st.recast) g.track.forEach((r, k) => r.forEach((td) => out.push({ act: { type: 'tool', tool: 'swapTrack', dieId: d.id, trackRound: k, trackDieId: td.id }, die: td, dice: [td], cost: pts })));
       }
     }
   }
@@ -312,8 +317,9 @@ function takeTurn(g, pi, level) {
   const p = g.players[pi], pat = g.patterns[p.pattern];
   if (level === 'easy') {
     const b = bestPlacement(g, p, pat, poolFor(g), level);
-    if (b && Math.random() >= 0.15) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
+    if (b && (on(g, 'karigar') || Math.random() >= 0.15)) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
     if (on(g, 'reserve')) placeReserve(g, pi, level);
+    breakIfStuck(g, pi);
     return;
   }
   const st = style(level);
@@ -333,6 +339,7 @@ function takeTurn(g, pi, level) {
     const b = bestPlacement(g, p, pat, poolFor(g), level);
     if (b) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
   } else if (base) base.run();
+  breakIfStuck(g, pi);
   pickApprentice(g, pi, level);
 
   // A second drafted die: Haste (once a game) or the Quick Hands card, when a good spot is open.
@@ -352,6 +359,17 @@ function takeTurn(g, pi, level) {
     const b = bestRare(g, p, level);
     if (b) { tryAct(g, pi, { type: 'rare', dieId: b.d.id, cell: b.i }); pickApprentice(g, pi, level); }
   }
+}
+
+// Karigar: you must take a die every turn. If none fits, break the empty square that was least likely to be filled anyway.
+function breakIfStuck(g, pi) {
+  const p = g.players[pi], pat = g.patterns[p.pattern];
+  if (!on(g, 'karigar') || p.placed || !g.pool.length) return;
+  const dice = poolFor(g);
+  if (dice.some((d) => [...Array(CELLS).keys()].some((i) => legal(g, p, pat, d, i)))) return; // something fits: placement already chose
+  let cell = -1, fewest = Infinity;
+  for (let i = 0; i < CELLS; i++) if (!p.window[i]) { const n = options(p.window, pat, i); if (n < fewest) { fewest = n; cell = i; } }
+  if (cell >= 0) tryAct(g, pi, { type: 'break', dieId: dice[0].id, cell });
 }
 
 function placeReserve(g, pi, level) {

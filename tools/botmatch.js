@@ -9,7 +9,7 @@ const GAMES = +process.argv[2] || 100;
 const levels = (process.argv[3] || 'easy,medium,hard,expert').split(',');
 const mods = (process.argv[4] || '').split(',').filter(Boolean);
 
-const stats = {}; let turns = 0, ms = 0, worstMs = 0, errors = 0;
+const stats = {}; let turns = 0, ms = 0, worstMs = 0, errors = 0, stuck = 0;
 for (const l of new Set(levels)) stats[l] = { n: 0, total: 0, wins: 0, empty: 0 };
 for (let k = 0; k < GAMES; k++) {
   const g = G.newGameState();
@@ -24,7 +24,7 @@ for (let k = 0; k < GAMES; k++) {
     const pi = g.order[g.turn], t0 = performance.now();
     try { Bots.takeTurn(g, pi, g.players[pi].bot); } catch (e) { errors++; if (errors < 4) console.error(e); }
     const dt = performance.now() - t0; ms += dt; worstMs = Math.max(worstMs, dt); turns++;
-    G.act(g, pi, { type: 'pass' });
+    try { G.act(g, pi, { type: 'pass' }); } catch { stuck++; G.forceEndTurn(g, pi); }
   }
   const best = g.results[0].total;
   for (const r of g.results) {
@@ -34,4 +34,4 @@ for (let k = 0; k < GAMES; k++) {
 }
 console.log(`${GAMES} games, ${levels.length} players: ${levels.join(' / ')}${mods.length ? ', modes: ' + mods.join(', ') : ''}`);
 for (const [l, s] of Object.entries(stats)) console.log(`${l.padEnd(7)} avg ${(s.total / s.n).toFixed(1).padStart(5)}  wins ${(100 * s.wins / s.n).toFixed(0).padStart(3)}%  empty cells ${(s.empty / s.n).toFixed(1)}`);
-console.log(`bot turn time: avg ${(ms / turns).toFixed(1)} ms, worst ${worstMs.toFixed(0)} ms${errors ? `, ${errors} errors` : ''}`);
+console.log(`bot turn time: avg ${(ms / turns).toFixed(1)} ms, worst ${worstMs.toFixed(0)} ms${errors ? `, ${errors} errors` : ''}${stuck ? `, ${stuck} forced turn ends` : ''}`);
