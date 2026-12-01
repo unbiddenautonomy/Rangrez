@@ -147,7 +147,7 @@ function renderEditor() {
 let gallery = null;
 async function openGallery() {
   const r = await fetch('/api/patterns').then((x) => x.json());
-  gallery = { builtin: r.builtin, custom: r.custom };
+  gallery = { builtin: r.builtin, reference: r.reference || [], custom: r.custom };
   render();
 }
 function renderGallery() {
@@ -163,6 +163,7 @@ function renderGallery() {
     <p><button id="gback">Back</button></p>
     ${group(G.builtin)}
     ${G.custom.length ? `<h2 style="margin-top:24px">Your custom windows</h2>${group(G.custom)}` : ''}
+    ${G.reference.length ? `<h2 style="margin-top:24px">Reference windows <span class="muted">(temporary, for playtesting)</span></h2>${group(G.reference)}` : ''}
   </div>`;
   document.getElementById('gback').onclick = () => { gallery = null; render(); };
 }
@@ -240,7 +241,7 @@ function renderLobby() {
       <span><b>${esc(m.name)}</b><span class="mtext">${esc(m.text)}</span>${m.disabled ? `<span class="why">Unavailable: ${esc(m.disabled)}</span>` : ''}</span></label>`).join('')}</div>
     ${S.modules.some((m) => m.id === 'oldMaster' && m.checked && !m.disabled) ? `<p>Old Master difficulty: ${isHost ? `<select id="soloTools">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${S.soloTools === n ? 'selected' : ''}>${n} tool${n > 1 ? 's' : ''}${n === 1 ? ' (hardest)' : n === 5 ? ' (easiest)' : ''}</option>`).join('')}</select>` : `<b>${S.soloTools} tools</b>`}</p>` : ''}
     <p>Turn timer: ${isHost ? `<select id="mode"><option value="untimed" ${S.mode === 'untimed' ? 'selected' : ''}>No timer (play over days)</option><option value="timed" ${S.mode === 'timed' ? 'selected' : ''}>2 minutes per turn</option></select>` : `<b>${S.mode === 'timed' ? '2 minutes per turn' : 'No timer'}</b>`}</p>
-    <p>Window patterns: ${isHost ? `<select id="pset">${[['original', 'Rangrez originals'], ['custom', 'My custom patterns'], ['both', 'Both']].map(([v, l]) => `<option value="${v}" ${S.patternSet === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : `<b>${{ original: 'Rangrez originals', custom: 'Custom patterns', both: 'Originals + custom' }[S.patternSet]}</b>`}</p>
+    <p>Window patterns: ${isHost ? `<select id="pset">${[['original', 'Rangrez originals'], ['custom', 'My custom patterns'], ['both', 'Both'], ...(S.referenceAvailable ? [['reference', 'Reference windows (temporary)']] : [])].map(([v, l]) => `<option value="${v}" ${S.patternSet === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : `<b>${{ original: 'Rangrez originals', custom: 'Custom patterns', both: 'Originals + custom', reference: 'Reference windows (temporary)' }[S.patternSet]}</b>`}</p>
     ${isHost ? `<button class="primary" id="start">Start game (${S.players.length} player${S.players.length > 1 ? 's' : ''})</button>` : '<p class="muted">Waiting for the host to start…</p>'}
     <button id="leave">Leave room</button>
   </div>`;

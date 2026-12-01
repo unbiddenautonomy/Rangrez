@@ -135,7 +135,7 @@ export class PatternLibrary extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const list = (await this.ctx.storage.get('custom')) || [];
-    if (url.pathname === '/api/patterns' && request.method === 'GET') return json({ builtin: game.PATTERNS, custom: list });
+    if (url.pathname === '/api/patterns' && request.method === 'GET') return json({ builtin: game.PATTERNS, reference: game.REFERENCE_PATTERNS, custom: list });
     if (url.pathname === '/api/patterns' && request.method === 'POST') {
       try {
         const next = upsertPatterns(list, await request.json());

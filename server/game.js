@@ -1,5 +1,7 @@
 // Rangrez rules engine. Pure state + actions; the server wires it to sockets.
 const PATTERNS = require('./patterns');
+// TEMPORARY reference windows (not ours). Switch off with ENABLED in that file; see its header.
+const REFERENCE = require('./reference-patterns');
 const M = require('./modules');
 
 const ROWS = 4, COLS = 5, CELLS = 20, ROUNDS = 10;
@@ -99,8 +101,10 @@ function start(g) {
   g.active = M.activeModules(g);
   if (g.players.length === 6 && !M.on(g, 'focal') && !M.on(g, 'rareGlass')) throw new Error('With 6 players, tick Focal points or Rare glass: there are only 5 secret colors');
   // Snapshot the pattern set for this game: built-in, custom (user-entered), or both.
-  const set = g.patternSet || 'original';
-  const list = [...(set !== 'custom' ? PATTERNS : []), ...(set !== 'original' ? customPatterns : [])];
+  let set = g.patternSet || 'original';
+  if (set === 'reference' && !REFERENCE.ENABLED) set = 'original';
+  const list = set === 'reference' ? REFERENCE.PATTERNS
+    : [...(set !== 'custom' ? PATTERNS : []), ...(set !== 'original' ? customPatterns : [])];
   if (!list.length) throw new Error('No custom patterns saved yet. Add some in the pattern editor or pick another set.');
   g.patterns = Object.fromEntries(list.map((p) => [p.id, p]));
   g.phase = 'choosing';
@@ -521,7 +525,7 @@ function finish(g) {
 // What a given player is allowed to see.
 function view(g, pi) {
   return {
-    phase: g.phase, modules: M.moduleView(g), active: g.active || [], patternSet: g.patternSet || 'original', mode: g.mode || 'untimed', deadline: g.deadline || null, now: Date.now(), round: g.round, rounds: ROUNDS, turn: g.turn, order: g.order, current: g.phase === 'playing' ? current(g) : null,
+    phase: g.phase, modules: M.moduleView(g), active: g.active || [], patternSet: g.patternSet || 'original', referenceAvailable: REFERENCE.ENABLED, mode: g.mode || 'untimed', deadline: g.deadline || null, now: Date.now(), round: g.round, rounds: ROUNDS, turn: g.turn, order: g.order, current: g.phase === 'playing' ? current(g) : null,
     secondTurn: isSecondTurn(g), pool: g.pool, track: g.track, lock: g.lock, log: g.log.slice(-25), results: g.results, you: pi,
     objectives: g.objectives.map((id) => ({ id, name: OBJ(id).name, text: OBJ(id).text, pts: OBJ(id).pts,
       mine: g.players[pi] ? OBJ(id).score(g.players[pi].window) : 0 })),
@@ -558,4 +562,4 @@ function view(g, pi) {
   };
 }
 
-module.exports = { MODULES: M.MODULES, timeout, TURN_MS, setCustomPatterns, validatePattern, newGameState, addPlayer, start, choosePattern, act, view, checkPlacement, PATTERNS, OBJECTIVES, TOOLS, COLORS };
+module.exports = { MODULES: M.MODULES, timeout, TURN_MS, setCustomPatterns, validatePattern, newGameState, addPlayer, start, choosePattern, act, view, checkPlacement, PATTERNS, REFERENCE_PATTERNS: REFERENCE.PATTERNS, OBJECTIVES, TOOLS, COLORS };

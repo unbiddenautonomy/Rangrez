@@ -1,7 +1,7 @@
 // Checks every window in server/patterns.js: no impossible neighbours, fully fillable, and
 // simulated difficulty (average empty cells over many games with a sensible bot).
-// Usage: node tools/windows.js [games-per-window]
-const set=require('../server/patterns').map((p)=>({ ...p, d: p.difficulty })); const R=4,C=5,COL='RYGBP',GAMES=+process.argv[2]||300;
+// Usage: node tools/windows.js [games-per-window] [--reference]
+const set=(process.argv.includes('--reference')?require('../server/reference-patterns').PATTERNS:require('../server/patterns')).map((p)=>({ ...p, d: p.difficulty })); const R=4,C=5,COL='RYGBP',GAMES=+process.argv[2]||300;
 const cell=(p,i)=>{const ch=p.rows[Math.floor(i/C)][i%C];return ch==='.'?null:ch;};
 const orth=i=>{const r=Math.floor(i/C),c=i%C;return[[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>[r+a,c+b]).filter(([x,y])=>x>=0&&x<R&&y>=0&&y<C).map(([x,y])=>x*C+y);};
 const around=i=>{const r=Math.floor(i/C),c=i%C,o=[];for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)if((a||b)&&r+a>=0&&r+a<R&&c+b>=0&&c+b<C)o.push((r+a)*C+c+b);return o;};

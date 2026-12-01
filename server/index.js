@@ -58,7 +58,7 @@ async function api(req, res, url) {
     return json(res, r.status, r.body, r.cookie);
   }
   if (url === '/api/new-room') { let c; do { c = randomCode(); } while (roomExists(c)); return json(res, 200, { code: c }); }
-  if (url === '/api/patterns' && req.method === 'GET') return json(res, 200, { builtin: G.PATTERNS, custom: getCustoms() });
+  if (url === '/api/patterns' && req.method === 'GET') return json(res, 200, { builtin: G.PATTERNS, reference: G.REFERENCE_PATTERNS, custom: getCustoms() });
   const user = await accounts.userFromToken(readCookie(req.headers.cookie));
   if (!user) return json(res, 401, { error: 'Log in first' });
   if (url === '/api/patterns' && req.method === 'POST') {

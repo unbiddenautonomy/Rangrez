@@ -83,7 +83,7 @@ class Room {
         } else if (m.t === 'options') {
           if (seat !== 0) throw new Error('Only the host can change options');
           if (g.phase !== 'lobby') throw new Error('Game already started');
-          if (['original', 'custom', 'both'].includes(m.patternSet)) g.patternSet = m.patternSet;
+          if (['original', 'custom', 'both'].includes(m.patternSet) || (m.patternSet === 'reference' && G.REFERENCE_PATTERNS.length)) g.patternSet = m.patternSet;
           if (['timed', 'untimed'].includes(m.mode)) g.mode = m.mode;
           if ([1, 2, 3, 4, 5].includes(+m.soloTools)) g.soloTools = +m.soloTools;
           if (m.modules && typeof m.modules === 'object') {
