@@ -644,3 +644,22 @@ label.gcardx.flo { cursor: pointer; }
 [data-theme="wood"] button.primary { color: #2a1606; background: linear-gradient(180deg, #f3c977, #d39a45 55%, #a8702c); border-color: #7a4e1c; }
 [data-theme="wood"] .gcard, [data-theme="wood"] .gcardx { background: rgba(255,250,240,.75); }
 [data-theme="wood"] #toast { background: #f3e2c4; }
+
+/* ---------- Wooden dice: the Wood theme's grain (public/wood.jpg) stained in each die color.
+   The grain offset changes with the face value so dice don't all look identical. ---------- */
+[data-skin="wood"] .die:not(.d-X) {
+  background: linear-gradient(160deg, rgba(255, 245, 225, .22), rgba(255, 255, 255, 0) 45%, rgba(40, 20, 5, .28)),
+    url(/wood.jpg) var(--wx, 0) var(--wy, 0) / 300px 200px, color-mix(in srgb, var(--dc) 78%, #c9a171);
+  background-blend-mode: normal, multiply; border-radius: 16%;
+  box-shadow: inset 0 -3px 0 rgba(40, 20, 5, .35), inset 0 1px 0 rgba(255, 240, 210, .45), inset 0 0 0 1px rgba(40, 20, 5, .35), 0 3px 7px rgba(0, 0, 0, .4); }
+[data-skin="wood"] .die[data-v="2"] { --wx: -70px; --wy: -40px; } [data-skin="wood"] .die[data-v="3"] { --wx: -150px; --wy: -95px; }
+[data-skin="wood"] .die[data-v="4"] { --wx: -30px; --wy: -120px; } [data-skin="wood"] .die[data-v="5"] { --wx: -200px; --wy: -20px; }
+[data-skin="wood"] .die[data-v="6"] { --wx: -110px; --wy: -150px; }
+/* pips are bone inlays set into the wood */
+[data-skin="wood"] .die:not(.d-X) i { background: radial-gradient(circle at 40% 35%, #fffaf0, #eadcbc 70%); box-shadow: inset 0 1px 2px rgba(60, 30, 10, .45), 0 0 0 1px rgba(40, 20, 5, .5); }
+[data-skin="wood"] .die.d-Y i { background: radial-gradient(circle at 40% 35%, #5a3418, #2a1608 70%); box-shadow: inset 0 1px 2px #000a, 0 1px 0 rgba(255, 240, 210, .35); }
+[data-skin="wood"] .cell[class*="c-"] {
+  background: url(/wood.jpg) 0 0 / 300px 200px, color-mix(in srgb, var(--cc) 70%, #c9a171);
+  background-blend-mode: multiply; box-shadow: inset 0 0 0 1px rgba(40, 20, 5, .35), inset 0 2px 4px rgba(40, 20, 5, .3); opacity: .9; }
+[data-skin="wood"] .cell.c-Y { background-position: -80px -60px; } [data-skin="wood"] .cell.c-G { background-position: -160px -20px; }
+[data-skin="wood"] .cell.c-B { background-position: -40px -130px; } [data-skin="wood"] .cell.c-P { background-position: -220px -90px; }
