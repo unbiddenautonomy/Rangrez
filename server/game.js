@@ -191,6 +191,8 @@ function choosePattern(g, pi, patternId, keep) {
   p.pattern = id; patternId = id; p.favor = g.patterns[patternId].difficulty;
   // Solo vs the Old Master: tools are paid with dice, so no favor (unless Rare glass or Inspiration need it).
   if (M.on(g, 'oldMaster') && !M.on(g, 'rareGlass') && !M.on(g, 'inspiration')) p.favor = 0;
+  // Karigar: no favor; each tool has 3 uses per player instead.
+  if (M.on(g, 'karigar')) { p.favor = 0; p.toolLeft = Object.fromEntries(g.tools.map((t) => [t.id, 3])); }
   if (p.insp === 'thrift') p.favor = Math.max(0, p.favor - 1);
   // Apprentices: 2 open squares of your window become apprentice squares, and the window gives 1 less favor.
   if (M.on(g, 'apprentice')) {
@@ -215,6 +217,8 @@ function beginRound(g, n) {
   // Smoke glass: one gray die from the supply is always in the pool.
   const smoke = M.on(g, 'smoke') && g.smokeSupply > 0;
   g.pool = [...Array(size - (smoke ? 1 : 0))].map(() => drawDie(g));
+  // Karigar: no two identical dice (same color and value) in the pool.
+  if (M.on(g, 'karigar')) for (const d of g.pool) while (g.pool.some((x) => x !== d && x.color === d.color && x.value === d.value)) d.value = d6();
   if (smoke) { g.smokeSupply--; g.pool.push({ id: g.nextDieId++, color: 'S', value: d6() }); }
   g.players.forEach((p) => { if (p.insp && M.INSPIRATIONS[p.insp].per === 'round') p.inspUsed = false; p.thriftUsed = false; });
   resetTurn(g);
@@ -240,7 +244,7 @@ const isSecondTurn = (g) => isDuel(g) || g.turn >= g.players.length;
 function checkPlacement(win, pattern, die, cell, opt = {}) {
   if (cell < 0 || cell >= CELLS || win[cell]) return 'That cell is taken';
   const empty = win.every((d) => !d);
-  if (empty) { if (!isEdge(cell)) return 'Your first die must go on an edge or corner'; }
+  if (empty) { if (!isEdge(cell) && !opt.anywhere) return 'Your first die must go on an edge or corner'; }
   else if (opt.noAdj) { if (around(cell).some((j) => win[j])) return 'Loose Pane: the cell must not touch any die'; }
   else if (!around(cell).some((j) => win[j])) return 'Dice must touch an existing die (including diagonally)';
   const req = patternCell(pattern, cell);
@@ -260,6 +264,10 @@ function useFavor(g, p, toolId, a = {}) {
   const t = g.tools.find((x) => x.id === toolId);
   if (!t || t.gone) throw new Error('That tool is not in this game');
   if (p.toolUsed) throw new Error('You already used a tool this turn');
+  if (p.toolLeft) {
+    if (!(p.toolLeft[toolId] > 0)) throw new Error('No uses left on that tool');
+    return () => { p.toolLeft[toolId]--; t.used = true; p.toolUsed = true; log(g, `${p.name} used ${TOOLS[toolId].name}.`); };
+  }
   // Solo vs the Old Master: give up a pool die of the tool's color instead of favor; the tool is then gone.
   if (a.payDieId) {
     if (!M.on(g, 'oldMaster')) throw new Error('Paying with dice is only for the Old Master solo game');
@@ -304,7 +312,7 @@ function act(g, pi, a) {
     const d = poolDie(a.dieId);
     let commit = null;
     if (a.tool === 'loose') commit = useFavor(g, p, 'loose', a);
-    const err = checkPlacement(p.window, pat, d, a.cell, { noAdj: a.tool === 'loose' && p.window.some(Boolean), smoke: g.smokeBoard, ignoreValue: insp === 'insight' || p.turnIgnoreValue, ignoreColor: insp === 'colorist' || p.turnIgnoreColor });
+    const err = checkPlacement(p.window, pat, d, a.cell, { anywhere: M.on(g, 'karigar'), noAdj: a.tool === 'loose' && p.window.some(Boolean), smoke: g.smokeBoard, ignoreValue: insp === 'insight' || p.turnIgnoreValue, ignoreColor: insp === 'colorist' || p.turnIgnoreColor });
     if (err) throw new Error(err);
     if (commit) commit();
     if (insp) { p.inspUsed = true; log(g, `${p.name} used ${M.INSPIRATIONS[insp].name}.`); }
@@ -449,7 +457,22 @@ function act(g, pi, a) {
     }
     return;
   }
-  if (a.type === 'pass') { endTurn(g); return; }
+  if (a.type === 'break') {
+    // Karigar: a die that fits nowhere breaks a square (crossed out, −1 at the end).
+    if (!M.on(g, 'karigar')) throw new Error('Breaking squares is only in Karigar games');
+    if (p.placed) throw new Error('You already took a die this turn');
+    if (g.lock && g.lock !== a.dieId) throw new Error('You must take the die you changed');
+    const d = poolDie(a.dieId);
+    if (a.cell < 0 || a.cell >= CELLS || p.window[a.cell]) throw new Error('Pick an empty square to break');
+    if (canPlaceAnywhere(g, p, d)) throw new Error('That die still fits somewhere: you can only break a square when it fits nowhere');
+    g.pool = g.pool.filter((x) => x.id !== d.id); p.window[a.cell] = { id: g.nextDieId++, color: 'K', value: 0, broken: true }; p.placed = true; g.lock = null;
+    log(g, `${p.name} could not fit a ${COLOR_NAMES[d.color]} ${d.value} and broke a square.`);
+    return;
+  }
+  if (a.type === 'pass') {
+    if (M.on(g, 'karigar') && !p.placed && g.pool.length) throw new Error('In Karigar you must take a die each turn: place it, or break a square if it fits nowhere');
+    endTurn(g); return;
+  }
   throw new Error('Unknown action');
 }
 
@@ -485,6 +508,21 @@ function neighborScores(g) {
   });
   return out;
 }
+// Karigar helpers: can this die go anywhere? Bots (and timeouts) that took nothing break a square.
+function canPlaceAnywhere(g, p, d) {
+  const pat = g.patterns[p.pattern];
+  return [...Array(CELLS).keys()].some((i) => !checkPlacement(p.window, pat, d, i, { anywhere: true, smoke: g.smokeBoard }));
+}
+function forceEndTurn(g, pi) {
+  if (g.phase !== 'playing' || current(g) !== pi) return;
+  const p = g.players[pi];
+  if (M.on(g, 'karigar') && !p.placed && g.pool.length) {
+    const pat = g.patterns[p.pattern];
+    outer: for (const d of g.pool) for (let i = 0; i < CELLS; i++) if (!checkPlacement(p.window, pat, d, i, { anywhere: true, smoke: g.smokeBoard })) { act(g, pi, { type: 'place', dieId: d.id, cell: i }); break outer; }
+    if (!p.placed) { const cell = p.window.findIndex((x) => !x); if (cell >= 0) act(g, pi, { type: 'break', dieId: g.pool[0].id, cell }); else p.placed = true; }
+  }
+  endTurn(g);
+}
 function rivalScores(g) {
   return (g.rivals || []).map((id) => { const metrics = g.players.map((p) => RIVAL(id).metric(p.window)); return { id, metrics, pts: M.rankPoints(metrics) }; });
 }
@@ -498,7 +536,9 @@ function privScore(p) {
 const oldMasterScore = (g) => g.track.flat().reduce((s, d) => s + d.value, 0);
 
 function scorePlayer(g, p, rs = rivalScores(g)) {
-  const w = p.window, pi = g.players.indexOf(p);
+  // Broken squares (Karigar) count as empty everywhere in scoring.
+  const w = p.window.map((d) => (d && d.broken ? null : d)), pi = g.players.indexOf(p);
+  p = { ...p, window: w };
   const pub = g.objectives.map((id) => ({ id, pts: OBJ(id).score(w) }));
   const riv = rs.map((r) => ({ id: r.id, pts: r.pts[pi], metric: r.metrics[pi] }));
   const pio = (g.pioneers || []).filter((id) => g.claims[id] === pi).reduce((s, id) => s + M.PIONEERS[id].pts, 0);
@@ -508,8 +548,9 @@ function scorePlayer(g, p, rs = rivalScores(g)) {
   const app = (p.appHand || []).filter((id) => M.APPRENTICES[id].use === 'score').reduce((s, id) => s + M.APPRENTICES[id].score(w), 0);
   const nbr = (neighborScores(g)[pi] || []).reduce((s, x) => s + x.pts, 0);
   const empty = w.filter((d) => !d).length * (M.on(g, 'oldMaster') ? 3 : 1);
-  const total = pub.reduce((s, x) => s + x.pts, 0) + riv.reduce((s, x) => s + x.pts, 0) + pio + flo.reduce((s, x) => s + x.pts, 0) + priv + ustad + app + nbr + p.favor - empty;
-  return { name: p.name, pub, riv, pio, flo, priv, ustad, app, nbr, favor: p.favor, empty: -empty, total };
+  const tools = p.toolLeft ? Object.values(p.toolLeft).reduce((s, n) => s + n, 0) : 0;
+  const total = pub.reduce((s, x) => s + x.pts, 0) + riv.reduce((s, x) => s + x.pts, 0) + pio + flo.reduce((s, x) => s + x.pts, 0) + priv + ustad + app + nbr + p.favor + tools - empty;
+  return { name: p.name, pub, riv, pio, flo, priv, ustad, app, nbr, favor: p.favor, tools, empty: -empty, total };
 }
 
 function finish(g) {
@@ -549,7 +590,7 @@ function view(g, pi) {
       secret2: i === pi || g.phase === 'ended' ? p.secret2 || null : null,
       rareSecret: (i === pi || g.phase === 'ended') && p.rareSecret ? { id: p.rareSecret, name: M.RARE_SECRETS[p.rareSecret].name, text: M.RARE_SECRETS[p.rareSecret].text } : null,
       insp: p.insp ? { id: p.insp, ...M.INSPIRATIONS[p.insp], used: !!p.inspUsed } : null,
-      thriftUsed: !!p.thriftUsed,
+      thriftUsed: !!p.thriftUsed, toolLeft: p.toolLeft || null,
       appCells: p.appCells || [], appCovered: p.appCovered || [],
       appHand: i === pi || g.phase === 'ended' ? (p.appHand || []).map((id) => ({ id, name: M.APPRENTICES[id].name, text: M.APPRENTICES[id].text, use: M.APPRENTICES[id].use, die: !!M.APPRENTICES[id].die, pts: M.APPRENTICES[id].use === 'score' ? M.APPRENTICES[id].score(p.window) : null })) : (p.appHand || []).map(() => null),
       appOffer: i === pi && p.appOffer ? p.appOffer.map((id) => ({ id, name: M.APPRENTICES[id].name, text: M.APPRENTICES[id].text, use: M.APPRENTICES[id].use })) : null,
@@ -562,4 +603,4 @@ function view(g, pi) {
   };
 }
 
-module.exports = { MODULES: M.MODULES, timeout, TURN_MS, setCustomPatterns, validatePattern, newGameState, addPlayer, start, choosePattern, act, view, checkPlacement, PATTERNS, REFERENCE_PATTERNS: REFERENCE.PATTERNS, OBJECTIVES, TOOLS, COLORS };
+module.exports = { forceEndTurn, whyNot: M.whyNot, MODULES: M.MODULES, timeout, TURN_MS, setCustomPatterns, validatePattern, newGameState, addPlayer, start, choosePattern, act, view, checkPlacement, PATTERNS, REFERENCE_PATTERNS: REFERENCE.PATTERNS, OBJECTIVES, TOOLS, COLORS };

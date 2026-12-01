@@ -25,13 +25,16 @@ const MODULES = {
   masterwork: { name: 'Ustad dice', text: 'Instead of placing a drafted die, you may give it to an open slot on the Ustad board that matches its color or value, and take that slot\'s orange Ustad die (plus favor). Place it with its arrows pointing where you like: +5 if the dice it points at meet its rule at the end, −2 if not.', why: () => null },
   toil: { name: 'Toil objectives', text: 'Hard-won cards join the public objectives (at least one is dealt).', why: () => null },
   neighbors: { name: 'Neighbor objectives', text: 'Only 1 normal public objective. Each pair of neighbors shares a card scored on the touching columns of their two windows; both score it.', why: (g) => (g.players.length < 3 ? 'Neighbor objectives need at least 3 players, so every window has two neighbors' : null) },
+  karigar: { name: 'Karigar (artisan rules)', text: 'A standalone way to play, for 1 to 4 players, so it switches the other modes off. First die anywhere; no two identical dice in the pool; you must take a die every turn, and if it fits nowhere you break a square with it (−1). No favor: each player\'s three tools have 3 uses each, and every unused use scores 1.', why: (g) => (g.players.length > 4 ? 'Karigar is for 1 to 4 players' : null) },
   oldMaster: { name: 'Solo vs the Old Master', text: 'Solo only. Draft 4 dice a round over 2 turns; you may pay for a tool by giving up a pool die of its color. Beat the total of the dice left on the round track. Empty squares cost 3.', why: (g) => (g.players.length !== 1 ? 'The Old Master is a solo challenge: it needs exactly 1 player' : g.modules && g.modules.reserve ? 'The Old Master uses its own 4-dice draft, so it can\'t be played with Private reserves' : null) },
 };
 // Mirror cards that clash with a standard objective (they can't both score well).
 const CLASHES = { mirrorColors: ['prismRows'], mirrorValues: ['numRows'], echoColors: ['prismCols'] };
-const activeModules = (g) => Object.keys(MODULES).filter((id) => g.modules && g.modules[id] && !MODULES[id].why(g));
+// Karigar is a whole way of playing on its own: ticking it switches every other mode off.
+const whyNot = (g, id) => (id !== 'karigar' && g.modules && g.modules.karigar && !MODULES.karigar.why(g) ? 'Karigar is a standalone way to play, so other modes are switched off while it is ticked' : MODULES[id].why(g));
+const activeModules = (g) => Object.keys(MODULES).filter((id) => g.modules && g.modules[id] && !whyNot(g, id));
 const on = (g, id) => !!(g.active && g.active.includes(id));
-const moduleView = (g) => Object.entries(MODULES).map(([id, m]) => ({ id, name: m.name, text: m.text, checked: !!(g.modules && g.modules[id]), disabled: m.why(g) }));
+const moduleView = (g) => Object.entries(MODULES).map(([id, m]) => ({ id, name: m.name, text: m.text, checked: !!(g.modules && g.modules[id]), disabled: whyNot(g, id) }));
 
 // ---------- Rivalry objectives: rank players on a number ----------
 const CENTER = [6, 7, 8, 11, 12, 13];
@@ -236,8 +239,9 @@ const NEIGHBOR_OBJECTIVES = {
   fewColors: { name: 'Narrow Palette', text: 'Both columns full: 3 / 7 / 16 points for using only 4 / 3 / 2 colors', score: (a, b) => { const all = [...a, ...b]; if (!all.every(Boolean)) return 0; const n = new Set(all.map((d) => d.color)).size; return { 4: 3, 3: 7, 2: 16 }[n] || 0; } },
   balance: { name: 'Balanced Arch', text: 'Both columns full and adding up to the same total: 10 points', score: (a, b) => (a.every(Boolean) && b.every(Boolean) && a.reduce((s, d) => s + d.value, 0) === b.reduce((s, d) => s + d.value, 0) ? 10 : 0) },
 };
-const rightCol = (w) => range(ROWS).map((r) => w[idx(r, COLS - 1)]);
-const leftCol = (w) => range(ROWS).map((r) => w[idx(r, 0)]);
+const live = (d) => (d && !d.broken ? d : null);
+const rightCol = (w) => range(ROWS).map((r) => live(w[idx(r, COLS - 1)]));
+const leftCol = (w) => range(ROWS).map((r) => live(w[idx(r, 0)]));
 
 // ---------- Focal points: replace secret colors ----------
 const FOCALS = {
@@ -249,4 +253,4 @@ const FOCALS = {
   jharokha: { name: 'Jharokha', cells: [1, 2, 3, 11, 13] },
 };
 
-module.exports = { APPRENTICES, USTAD, USTAD_FAVOR, ustadTargets, ustadMet, ustadScore, TOIL_OBJECTIVES, NEIGHBOR_OBJECTIVES, rightCol, leftCol, CLASHES, SMOKE_BOARDS, SMOKE_OBJECTIVES, SMOKE_RIVALS, RARE_BOARDS, RARE_SLOTS, RARE_SECRETS, rareAt, INSPIRATIONS, TOOL_COLORS, MODULES, activeModules, on, moduleView, RIVALS, rankPoints, PIONEERS, FLOURISHES, flourishDone, MIRROR_OBJECTIVES, FOCALS };
+module.exports = { whyNot, APPRENTICES, USTAD, USTAD_FAVOR, ustadTargets, ustadMet, ustadScore, TOIL_OBJECTIVES, NEIGHBOR_OBJECTIVES, rightCol, leftCol, CLASHES, SMOKE_BOARDS, SMOKE_OBJECTIVES, SMOKE_RIVALS, RARE_BOARDS, RARE_SLOTS, RARE_SECRETS, rareAt, INSPIRATIONS, TOOL_COLORS, MODULES, activeModules, on, moduleView, RIVALS, rankPoints, PIONEERS, FLOURISHES, flourishDone, MIRROR_OBJECTIVES, FOCALS };

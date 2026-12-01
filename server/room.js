@@ -89,7 +89,7 @@ class Room {
           if (m.modules && typeof m.modules === 'object') {
             g.modules = { ...(g.modules || {}) };
             for (const id of Object.keys(G.MODULES)) if (id in m.modules) {
-              const why = m.modules[id] && G.MODULES[id].why(g);
+              const why = m.modules[id] && G.whyNot(g, id);
               if (why) throw new Error(why);
               g.modules[id] = !!m.modules[id];
             }
@@ -186,7 +186,7 @@ class Room {
           } else G.act(g, pi, a);
         }
       } catch (e) { /* a bot move failed validation: just end its turn */ }
-      try { G.act(g, pi, { type: 'pass' }); } catch {}
+      try { G.act(g, pi, { type: 'pass' }); } catch { try { G.forceEndTurn(g, pi); } catch {} }
       await this.changed();
     }, BOT_DELAY);
   }

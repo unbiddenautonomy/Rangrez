@@ -68,6 +68,8 @@ The host can tick any mix of optional modes in the waiting room (`server/modules
 - **Toil objectives:** hard-won cards join the public objectives (at least one is dealt).
 - **Neighbor objectives** (3+ players): only 1 normal objective; each pair of neighbors shares a card scored on their touching columns, and both score it.
 
+- **Karigar (artisan rules)**, 1 to 4 players including solo: a standalone way to play, so ticking it switches the other modes off. First die anywhere, no identical dice in the pool, you must take a die every turn and break a square (−1) if it fits nowhere. No favor: each player gets 3 uses of each tool, and each unused use scores 1. (Adapted to Rangrez's 4 × 5 windows, so 10 rounds instead of 12.)
+
 Rooms hold up to 6 players. With 6, tick Focal points or Rare glass (there are only 5 secret colors); Private reserves are recommended for 5 and 6.
 
 With Private reserves, Stir the Kiln is replaced by three reserve tools. Mirror cards are never dealt with the standard objective they clash with.

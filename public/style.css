@@ -607,3 +607,5 @@ label.gcardx.flo { cursor: pointer; }
 [data-theme="og"] .cell.v:has(.d-X[data-v="4"]) .die.d-X i, [data-theme="og"] .cell.v:has(.d-X[data-v="5"]) .die.d-X i, [data-theme="og"] .cell.v:has(.d-X[data-v="6"]) .die.d-X i { background: #fff; }
 [data-theme="og"] .gcard, [data-theme="og"] .gcardx { background: #fff; border-color: #d8d2c8; }
 [data-theme="og"] #toast { background: #fdfbf3; }
+/* Karigar: broken squares */
+.die.broken { display: grid; place-items: center; background: transparent; box-shadow: none; color: #d0606a; font: 700 calc(var(--cell, 54px) * .5)/1 var(--sans); }
