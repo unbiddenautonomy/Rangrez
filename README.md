@@ -103,12 +103,14 @@ JSON format:
 
 In the waiting room the host can add **Easy**, **Medium**, **Hard** or **Expert** bots, so you can play solo or fill empty seats.
 
-- **Easy** places random legal dice and ignores tools, cards and abilities.
-- **Medium** protects restricted squares and favors its secret color. It uses free boosts simply: apprentice cards, Haste, and Ustad trades that clearly pay.
-- **Hard** also avoids moves that leave squares unfillable, plays toward the public objectives, uses dice-changing tools, and plans around its Ustad dice, Inspiration ability and apprentice cards.
-- **Expert** makes no random slips. It scores moves with the real end-of-game scoring, counts how many dice each empty square can still take, also weighs Recast and Time Pane, and picks the window that best fits its secret goal.
+Every level may use everything in the game: tools, Ustad dice, Inspiration abilities and apprentice cards. They differ in how well they judge a move.
 
-In simulated 4-player games with one bot of each level, Easy averages about 22 points, Medium 44, Hard 51 and Expert 54, and Expert wins about 60% of games. With Ustad dice, Inspiration and Apprentices on, every level except Easy scores more, and Expert still beats Hard by about 3 points and wins about 60% of their head-to-head games.
+- **Easy** never skips a turn, but its move choices are very random, so it often misses the better spot. When a card, ability or tool looks useful it uses it 70% of the time.
+- **Medium** fills restricted squares while it can and favors its secret color. It buys a tool only for a big gain, and some randomness in its judgment means it sometimes picks a weaker move.
+- **Hard** also avoids moves that leave squares unfillable, plays toward the public objectives, buys tools for smaller gains, and plans around its Ustad dice, Inspiration ability and apprentice cards.
+- **Expert** makes almost no random choices. It scores moves with the real end-of-game scoring, counts how many dice each empty square can still take, also weighs Recast and Time Pane, and picks the window that best fits its secret goal.
+
+In simulated 4-player games with one bot of each level, Easy averages about 38 points, Medium 45, Hard 50 and Expert 53, and Expert wins about half the games. With Ustad dice, Inspiration and Apprentices on, the averages are about 50, 60, 69 and 71.
 
 `node tools/botmatch.js [games] [levels] [modes]` plays bot-only games in memory and prints each level's average score, win rate and turn time, for example `node tools/botmatch.js 200 hard,expert masterwork,inspiration,apprentice`.
 

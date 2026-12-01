@@ -1,9 +1,11 @@
 // Computer players. A bot looks at the full game state and plays its whole turn through G.act.
-//   easy   - places a random legal die, never uses tools, cards or abilities
-//   medium - protects restricted cells, likes its secret color, uses free boosts (apprentice cards,
-//            Inspiration) in simple ways and gives dice to the Ustad board when that clearly pays
+// Every level may use everything (tools, Ustad dice, Inspiration, apprentice cards); they differ in judgment.
+//   easy   - picks among legal moves with a lot of randomness, so it often misses the better one;
+//            takes a chance to use a card, ability or tool only 70% of the time it sees one
+//   medium - protects restricted cells, likes its secret color, buys tools only for a big gain,
+//            and its move scores carry some randomness so it sometimes picks a weaker move
 //   hard   - also avoids moves that leave cells unfillable, plays toward the public objectives,
-//            uses dice-changing tools and plans its Ustad dice, Inspiration and apprentice cards
+//            buys tools for smaller gains and plans its Ustad dice, Inspiration and apprentice cards
 //   expert - no sloppiness: scores moves with the real end-of-game scoring, counts how many dice each
 //            empty cell can still take, weighs every tool (including Recast and Time Pane) and picks
 //            its window by how well it fits its secret goal
@@ -26,11 +28,14 @@ const LEVEL_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard', expert: 'Exp
 
 // How each level plays. Higher levels see more of the game and make fewer random mistakes.
 const STYLE = {
-  medium: { noise: 2.5, restricted: 2, pips: 0.35, dead: 0, objectives: false, tools: false, recast: false, ustad: true, cards: 'simple', exact: false, margin: 3 },
-  hard: { noise: 0.4, restricted: 3, pips: 0.6, dead: 4, objectives: true, tools: true, recast: false, ustad: true, cards: 'smart', exact: false, margin: 1.2 },
-  expert: { noise: 0.05, restricted: 3, pips: 0.6, dead: 5, objectives: true, tools: true, recast: true, ustad: true, cards: 'smart', exact: true, margin: 1.5 },
+  easy: { noise: 7, restricted: 1, pips: 0.2, dead: 0, objectives: false, tools: true, recast: false, ustad: true, cards: true, exact: false, margin: 1, chance: 0.7 },
+  medium: { noise: 2.5, restricted: 2, pips: 0.35, dead: 0, objectives: false, tools: true, recast: false, ustad: true, cards: true, exact: false, margin: 3.5 },
+  hard: { noise: 0.4, restricted: 3, pips: 0.6, dead: 4, objectives: true, tools: true, recast: false, ustad: true, cards: true, exact: false, margin: 1.2 },
+  expert: { noise: 0.05, restricted: 3, pips: 0.6, dead: 5, objectives: true, tools: true, recast: true, ustad: true, cards: true, exact: true, margin: 1.5 },
 };
 const style = (level) => STYLE[level] || STYLE.medium;
+// Easy only takes a chance to use a card, ability or tool 70% of the time.
+const maybe = (level) => Math.random() < (style(level).chance || 1);
 
 function botName(existing, level) {
   const used = new Set(existing);
@@ -67,8 +72,7 @@ function choosePattern(g, pi, level) {
 // Flourish patterns: medium and up keep the easier shapes for the favor token.
 function keepFlourish(g, pi, level) {
   const offer = g.players[pi].flourishOffer || [];
-  if (level === 'easy') return [];
-  return offer.filter((id) => M.FLOURISHES[id].pts <= (level === 'medium' ? 4 : 5));
+  return offer.filter((id) => M.FLOURISHES[id].pts <= (level === 'hard' || level === 'expert' ? 5 : 4) && maybe(level));
 }
 
 // ---------- Judging a window ----------
@@ -118,7 +122,7 @@ function score(g, p, pat, d, i, level) {
   }
   if (d.color === p.secret || (p.secret2 && d.color === p.secret2)) s += d.value * st.pips;
   if (p.focal && M.FOCALS[p.focal].cells.includes(i)) s += d.value * st.pips;
-  if ((p.appCells || []).includes(i) && !(p.appCovered || []).includes(i)) s += level === 'medium' ? 1 : 1.8; // apprentice card
+  if ((p.appCells || []).includes(i) && !(p.appCovered || []).includes(i)) s += level === 'hard' || level === 'expert' ? 1.8 : 1; // apprentice card
   // Rivalry objectives: lean toward what beats the opponents.
   for (const r of g.rivals || []) {
     if (r === 'blazing') s += d.value * 0.2;
@@ -172,7 +176,7 @@ function bestPlacement(g, p, pat, dice, level, extra = {}) {
   let best = null;
   for (const d of dice) for (let i = 0; i < CELLS; i++) {
     if (!legal(g, p, pat, d, i, extra)) continue;
-    const s = level === 'easy' ? Math.random() : score(g, p, pat, d, i, level);
+    const s = score(g, p, pat, d, i, level);
     if (!best || s > best.s) best = { s, d, i };
   }
   return best;
@@ -214,7 +218,7 @@ function bestUstad(g, p, pat, dice, level) {
           // A value square the Ustad die covers no longer needs a matching die: that is worth a lot late on.
           let s = ustadValue(p.window, i, m.sym, rot) + slot.favor * 0.8 + (q && /[1-6]/.test(q) ? 1.5 + g.round * 0.15 : 0) - ORTH[i].filter((j) => !p.window[j]).length * 0.15;
           if ((p.appCells || []).includes(i) && !(p.appCovered || []).includes(i)) s += 1.5;
-          if (level === 'medium') s += Math.random() * 2.5 - 1;
+          s += Math.random() * style(level).noise - style(level).noise / 2.5;
           if (!best || s > best.s) best = { s, d, slot: k, entry: entries[0], cell: i, rot };
         }
       }
@@ -229,13 +233,13 @@ function cardValue(g, p, id, level) {
   if (card.use === 'score') {
     const now = card.score(p.window), empty = p.window.filter((x) => !x).length;
     const future = { sixes: empty / 6 * 2, ones: empty / 6 * 2, corners: [0, 4, 15, 19].filter((i) => !p.window[i]).length * 1.4, fullRows: 3 * Math.min(4, empty / 6) * 0.6 }[id] || 0;
-    return now + (level === 'medium' ? future * 0.8 : future);
+    return now + (level === 'hard' || level === 'expert' ? future : future * 0.8);
   }
   return { favor: 2, extraDraft: left > 1 ? 2.5 : 0.5, freeColor: 1.5, freeValue: 1.5, reroll: 1, flip: 1.2, nudge: 1.4, freeTool: g.tools.some((t) => !t.gone) ? 1.5 : 0 }[id] || 1;
 }
 function pickApprentice(g, pi, level) {
   const p = g.players[pi];
-  if (!p.appOffer || level === 'easy') return;
+  if (!p.appOffer) return;
   const opts = p.appOffer.map((id, k) => ({ choice: k, v: cardValue(g, p, id, level) }));
   const top = g.appDiscard && g.appDiscard[g.appDiscard.length - 1];
   if (top) opts.push({ choice: 'discard', v: cardValue(g, p, top, level) - 0.3 });
@@ -280,7 +284,7 @@ function dieChanges(g, p, level) {
       if (hasCard(p, 'reroll')) out.push({ act: { type: 'appUse', card: 'reroll', dieId: d.id }, die: d, dice: [1, 2, 3, 4, 5, 6].map((v) => ({ ...d, value: v })), cost: 1 });
     }
   }
-  if (p.insp && !p.inspUsed && st.cards === 'smart') {
+  if (p.insp && !p.inspUsed && st.cards) {
     for (const d of g.pool) {
       if (p.insp === 'luck') out.push({ act: { type: 'inspire', insp: 'luck', dieId: d.id }, die: d, dice: [1, 2, 3, 4, 5, 6].map((v) => ({ ...d, value: v })), cost: 0.2 });
       if (p.insp === 'barter' && reserveOk(1)) g.track.forEach((r, k) => r.forEach((td) => out.push({ act: { type: 'inspire', insp: 'barter', dieId: d.id, trackRound: k, trackDieId: td.id }, die: td, dice: [td], cost: favorPt })));
@@ -297,14 +301,15 @@ function bestDraft(g, pi, level) {
   const plain = bestPlacement(g, p, pat, dice, level);
   if (plain) opts.push({ s: plain.s, run: () => tryAct(g, pi, { type: 'place', dieId: plain.d.id, cell: plain.i }) });
   const u = bestUstad(g, p, pat, dice, level);
-  if (u) opts.push({ s: u.s, run: () => tryAct(g, pi, { type: 'master', dieId: u.d.id, slot: u.slot, entry: u.entry, cell: u.cell, rot: u.rot }) });
+  if (u && maybe(level)) opts.push({ s: u.s, run: () => tryAct(g, pi, { type: 'master', dieId: u.d.id, slot: u.slot, entry: u.entry, cell: u.cell, rot: u.rot }) });
   // Once-a-game Insight / Colorist and the Steady Hand / Keen Eye cards: only worth it for a clear gain.
   const bend = [];
-  if (st.cards === 'smart' && p.insp && !p.inspUsed && (p.insp === 'insight' || p.insp === 'colorist')) bend.push({ opt: p.insp === 'insight' ? { ignoreValue: true } : { ignoreColor: true }, cost: 3 - g.round * 0.25, use: (b) => tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i, insp: p.insp }) });
+  if (st.cards && p.insp && !p.inspUsed && (p.insp === 'insight' || p.insp === 'colorist')) bend.push({ opt: p.insp === 'insight' ? { ignoreValue: true } : { ignoreColor: true }, cost: 3 - g.round * 0.25, use: (b) => tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i, insp: p.insp }) });
   if (st.cards) for (const [card, opt] of [['freeColor', { ignoreColor: true }], ['freeValue', { ignoreValue: true }]]) {
     if (hasCard(p, card)) bend.push({ opt, cost: 1.5 - g.round * 0.1, use: (b) => tryAct(g, pi, { type: 'appUse', card }) && tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i }) });
   }
   for (const x of bend) {
+    if (!maybe(level)) continue;
     const b = bestPlacement(g, p, pat, dice, level, x.opt);
     if (b) opts.push({ s: b.s - Math.max(0.5, x.cost), run: () => x.use(b) });
   }
@@ -315,15 +320,8 @@ function bestDraft(g, pi, level) {
 // Plays the bot's whole turn (except ending it). Every step goes through G.act, so the rules are always checked.
 function takeTurn(g, pi, level) {
   const p = g.players[pi], pat = g.patterns[p.pattern];
-  if (level === 'easy') {
-    const b = bestPlacement(g, p, pat, poolFor(g), level);
-    if (b && (on(g, 'karigar') || Math.random() >= 0.15)) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
-    if (on(g, 'reserve')) placeReserve(g, pi, level);
-    breakIfStuck(g, pi);
-    return;
-  }
   const st = style(level);
-  if (hasCard(p, 'favor')) tryAct(g, pi, { type: 'appUse', card: 'favor' }); // free favor: take it now
+  if (hasCard(p, 'favor') && maybe(level)) tryAct(g, pi, { type: 'appUse', card: 'favor' }); // free favor: take it now
 
   // Should we change a die first? Compare the best move now with the best after each change (on average).
   const base = bestDraft(g, pi, level);
@@ -334,6 +332,7 @@ function takeTurn(g, pi, level) {
     const gain = avg - x.cost - (base ? base.s : -4);
     if (gain > st.margin && (!change || gain > change.gain)) change = { ...x, gain };
   }
+  if (change && !maybe(level)) change = null;
   if (change && change.act.type === 'tool' && hasCard(p, 'freeTool')) tryAct(g, pi, { type: 'appUse', card: 'freeTool' }); // Borrowed Tools makes it free
   if (change && tryAct(g, pi, change.act)) {
     const b = bestPlacement(g, p, pat, poolFor(g), level);
@@ -347,17 +346,17 @@ function takeTurn(g, pi, level) {
     const second = () => bestPlacement(g, p, pat, g.pool, level);
     if (hasCard(p, 'extraDraft')) {
       const b = second();
-      if (b && b.s > -1 && tryAct(g, pi, { type: 'appUse', card: 'extraDraft' })) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
+      if (b && b.s > -1 && maybe(level) && tryAct(g, pi, { type: 'appUse', card: 'extraDraft' })) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
     } else if (p.insp === 'haste' && !p.inspUsed) {
-      const b = second(), late = g.round >= (level === 'medium' ? 4 : 3);
-      if (b && late && b.s > (level === 'medium' ? -1 : 1.5)) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i, insp: 'haste' });
+      const smart = level === 'hard' || level === 'expert', b = second(), late = g.round >= (smart ? 3 : 4);
+      if (b && late && b.s > (smart ? 1.5 : -1) && maybe(level)) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i, insp: 'haste' });
     }
     pickApprentice(g, pi, level);
   }
   if (on(g, 'reserve')) { placeReserve(g, pi, level); pickApprentice(g, pi, level); }
   if (on(g, 'rareGlass')) {
     const b = bestRare(g, p, level);
-    if (b) { tryAct(g, pi, { type: 'rare', dieId: b.d.id, cell: b.i }); pickApprentice(g, pi, level); }
+    if (b && maybe(level)) { tryAct(g, pi, { type: 'rare', dieId: b.d.id, cell: b.i }); pickApprentice(g, pi, level); }
   }
 }
 
@@ -380,7 +379,7 @@ function placeReserve(g, pi, level) {
 
 // Rare glass: take an affordable rare die once a window has room for it (rare-glass secrets need one).
 function bestRare(g, p, level) {
-  if (!on(g, 'rareGlass') || level === 'easy' || M.rareAt(p.window) >= 0 || !p.window.some(Boolean)) return null;
+  if (!on(g, 'rareGlass') || M.rareAt(p.window) >= 0 || !p.window.some(Boolean)) return null;
   const pat = g.patterns[p.pattern]; let best = null;
   for (const d of g.rare || []) for (let i = 0; i < CELLS; i++) {
     if (!legal(g, p, pat, d, i)) continue;
