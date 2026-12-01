@@ -86,7 +86,7 @@ function score(g, p, pat, d, i, level) {
 function bestPlacement(g, p, pat, dice, level) {
   let best = null;
   for (const d of dice) for (let i = 0; i < 20; i++) {
-    if (checkPlacement(p.window, pat, d, i)) continue;
+    if (checkPlacement(p.window, pat, d, i, { smoke: g.smokeBoard })) continue;
     const s = level === 'easy' ? Math.random() : score(g, p, pat, d, i, level);
     if (!best || s > best.s) best = { s, d, i };
   }
@@ -126,7 +126,23 @@ function planTurn(g, pi, level) {
 
   if (best && !(level === 'easy' && Math.random() < 0.15)) actions.push({ type: 'place', dieId: best.d.id, cell: best.i });
   if ((g.active || []).includes('reserve')) actions.push({ type: 'placeBestReserve' }); // then the best die from the private reserve
+  if ((g.active || []).includes('rareGlass')) actions.push({ type: 'placeRare' });
   return actions;
+}
+
+// Rare glass: take an affordable rare die once a window has room for it (rare-glass secrets need one).
+function bestRare(g, p, level) {
+  const Mo = require('./modules');
+  if (!(g.active || []).includes('rareGlass') || level === 'easy' || Mo.rareAt(p.window) >= 0 || !p.window.some(Boolean)) return null;
+  const pat = g.patterns[p.pattern]; let best = null;
+  for (const d of g.rare || []) for (let i = 0; i < 20; i++) {
+    if (checkPlacement(p.window, pat, d, i, { smoke: g.smokeBoard })) continue;
+    const cost = Mo.RARE_BOARDS[g.rareBoard].cost(p.window, i);
+    if (cost > p.favor) continue;
+    const s = score(g, p, pat, d, i, level) - cost * 0.8 + (req(pat, i) && /[RYGBP]/.test(req(pat, i)) ? 2 : 0);
+    if (!best || s > best.s) best = { s, d, i };
+  }
+  return best;
 }
 
 // Flourish patterns: medium and hard bots keep the easier shapes for the favor token.
@@ -136,4 +152,4 @@ function keepFlourish(g, pi, level) {
   return offer.filter((id) => require('./modules').FLOURISHES[id].pts <= (level === 'hard' ? 5 : 4));
 }
 
-module.exports = { keepFlourish, planTurn, choosePattern, bestPlacement, botName };
+module.exports = { bestRare, keepFlourish, planTurn, choosePattern, bestPlacement, botName };

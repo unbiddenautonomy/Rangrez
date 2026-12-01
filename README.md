@@ -58,6 +58,12 @@ The host can tick any mix of optional modes in the waiting room (`server/modules
 - **Flourish patterns:** two secret two-color shapes; each one kept gives +1 favor and scores its points if completed, or loses them if not.
 - **Mirror objectives:** symmetry cards join the public objectives (at least one is dealt).
 - **Focal points:** replaces secret colors with a secret set of 5 squares; score the pips on them.
+- **Smoke glass:** a gray die joins the pool each round. Gray dice never go on colored squares or beside another gray die, and a placement card limits them further. One tool and one public objective use them.
+- **Rare glass** (not with Focal points): a board of 3 rare dice replaces one tool. Pay favor (the board sets the price) to place one ignoring color rules; one per window. Secret colors become rare-glass secrets.
+- **Inspiration:** each player gets a personal ability, used once a round or once a game.
+- **Solo vs the Old Master** (solo only, not with Private reserves): 4 dice a round over 2 turns, tools paid with a pool die of the tool's color, 1 to 5 tools for difficulty, empty squares cost 3. Beat the total of the round track.
+
+With Private reserves, Stir the Kiln is replaced by three reserve tools. Mirror cards are never dealt with the standard objective they clash with.
 
 ## Window patterns
 

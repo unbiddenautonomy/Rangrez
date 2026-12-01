@@ -5,7 +5,7 @@ const M = require('./modules');
 const ROWS = 4, COLS = 5, CELLS = 20, ROUNDS = 10;
 const TURN_MS = 2 * 60 * 1000; // timed mode: 2 minutes per turn
 const COLORS = ['R', 'Y', 'G', 'B', 'P'];
-const COLOR_NAMES = { R: 'Crimson', Y: 'Amber', G: 'Jade', B: 'Cobalt', P: 'Violet' };
+const COLOR_NAMES = { R: 'Crimson', Y: 'Amber', G: 'Jade', B: 'Cobalt', P: 'Violet', S: 'Smoke', W: 'Rare' };
 
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const d6 = () => 1 + Math.floor(Math.random() * 6);
@@ -36,8 +36,9 @@ const OBJECTIVES = {
   chains: { name: 'Leaded Chains', text: 'Dice diagonally touching a die of the same color', pts: '1 each', score: (w) => w.filter((d, i) => d && diag(i).some((j) => w[j] && w[j].color === d.color)).length },
 };
 
-// Objectives from modules (Mirror) live alongside the standard ones.
-const OBJ = (id) => OBJECTIVES[id] || M.MIRROR_OBJECTIVES[id];
+// Objectives from modules (Mirror, Smoke) live alongside the standard ones.
+const OBJ = (id) => OBJECTIVES[id] || M.MIRROR_OBJECTIVES[id] || M.SMOKE_OBJECTIVES[id];
+const RIVAL = (id) => M.RIVALS[id] || M.SMOKE_RIVALS[id];
 
 // ---------- Tools (original names; effects common to the genre) ----------
 const TOOLS = {
@@ -49,7 +50,16 @@ const TOOLS = {
   swapTrack: { name: 'Time Pane', text: 'Swap a pool die with a die on the round track, then you must draft it.' },
   stir: { name: 'Stir the Kiln', text: 'Reroll every die in the pool. Only on your second turn of a round, before drafting.' },
   loose: { name: 'Loose Pane', text: 'Place your drafted die in a cell not touching any other die.' },
+  // Private reserves only
+  resSwap: { name: 'Bench Swap', text: 'Swap a pool die with one of your reserve dice, then you must draft the die you put in the pool.', module: 'reserve' },
+  resRoll: { name: 'Warm the Bench', text: 'Reroll 1 or 2 of your reserve dice.', module: 'reserve' },
+  resFresh: { name: 'Fresh Batch', text: 'Put 2 of your reserve dice back in the bag, then draw and roll 2 new ones into your reserve.', module: 'reserve' },
+  // Smoke glass only
+  smokeMatch: { name: 'Smoke Mirror', text: 'Set a pool die to the value of a gray die in your window, then you must draft it.', module: 'smoke' },
+  smokeEcho: { name: 'Smoke Echo', text: 'Set a pool die to the value of a gray die in the pool, then you must draft it.', module: 'smoke' },
+  smokeSwap: { name: 'Smoke Trade', text: 'Swap a gray die in your window with a non-gray pool die (the new die must fit there).', module: 'smoke' },
 };
+const CORE_TOOLS = Object.keys(TOOLS).filter((id) => !TOOLS[id].module);
 
 // Patterns entered by the user (e.g. from cards they own). Kept in memory, loaded/saved by the server.
 let customPatterns = [];
@@ -94,27 +104,55 @@ function start(g) {
   // Deal each player one pattern per difficulty tier (4 choices), falling back to any unused pattern.
   const unused = shuffle([...list]);
   const take = (pred) => { const k = unused.findIndex(pred); return k >= 0 ? unused.splice(k, 1)[0] : null; };
+  const rares = shuffle(Object.keys(M.RARE_SECRETS)), insps = shuffle(Object.keys(M.INSPIRATIONS));
   const secrets = shuffle([...COLORS]), focals = shuffle(Object.keys(M.FOCALS)), flo = shuffle(Object.keys(M.FLOURISHES));
   g.players.forEach((p, i) => {
     p.choices = [3, 4, 5, 6].map((d) => take((x) => x.difficulty === d) || take(() => true) || list[Math.floor(Math.random() * list.length)]).map((x) => x.id);
     p.choices = [...new Set(p.choices)];
-    if (M.on(g, 'focal')) { p.secret = null; p.focal = focals[i % focals.length]; } else p.secret = secrets[i];
+    if (M.on(g, 'focal')) { p.secret = null; p.focal = focals[i % focals.length]; }
+    else if (M.on(g, 'rareGlass')) { p.secret = null; p.rareSecret = rares[i % rares.length]; }
+    else p.secret = secrets[i];
+    // The Old Master's apprentice gets two secret colors and scores the better one.
+    if (M.on(g, 'oldMaster') && p.secret) p.secret2 = secrets[(i + 1) % COLORS.length];
+    if (M.on(g, 'inspiration')) { p.insp = insps[i % insps.length]; p.inspUsed = false; }
     if (M.on(g, 'flourish')) p.flourishOffer = flo.splice(0, 2);
     p.flourishes = [];
   });
   // Public objectives: Rivalry takes one of the three slots; Mirror shuffles its cards in and guarantees one.
+  // Smoke glass takes one slot for a gray-dice objective. Mirror cards never come with the objective they clash with.
   const std = shuffle(Object.keys(OBJECTIVES)), mir = shuffle(Object.keys(M.MIRROR_OBJECTIVES));
-  const nPub = M.on(g, 'rivalry') ? 2 : 3;
-  g.objectives = M.on(g, 'mirror') ? [mir[0], ...shuffle([...std, ...mir.slice(1)]).slice(0, nPub - 1)] : std.slice(0, nPub);
-  g.rivals = M.on(g, 'rivalry') ? shuffle(Object.keys(M.RIVALS)).slice(0, 1) : [];
+  const nPub = 3 - (M.on(g, 'rivalry') ? 1 : 0);
+  const objs = M.on(g, 'smoke') ? [shuffle(Object.keys(M.SMOKE_OBJECTIVES))[0]] : [];
+  if (M.on(g, 'mirror')) objs.push(mir[0]);
+  for (const id of shuffle([...std, ...(M.on(g, 'mirror') ? mir.slice(1) : [])])) {
+    if (objs.length >= nPub) break;
+    const clash = objs.some((o) => (M.CLASHES[o] || []).includes(id) || (M.CLASHES[id] || []).includes(o));
+    if (!clash) objs.push(id);
+  }
+  g.objectives = objs;
+  g.rivals = M.on(g, 'rivalry') ? shuffle([...Object.keys(M.RIVALS), ...(M.on(g, 'smoke') ? Object.keys(M.SMOKE_RIVALS) : [])]).slice(0, 1) : [];
   g.pioneers = M.on(g, 'pioneer') ? shuffle(Object.keys(M.PIONEERS)).slice(0, 3) : [];
   g.claims = {};
-  g.tools = shuffle(Object.keys(TOOLS)).slice(0, 3).map((id) => ({ id, used: false }));
+  // Tools: reserves swap Stir the Kiln for their own tools; smoke takes one slot; rare glass replaces one tool;
+  // the Old Master's difficulty sets how many tools you get (1 = hardest).
+  let nTools = M.on(g, 'oldMaster') ? Math.min(5, Math.max(1, +g.soloTools || 3)) : 3;
+  if (M.on(g, 'rareGlass')) nTools = Math.max(1, nTools - 1);
+  const toolDeck = shuffle([...CORE_TOOLS.filter((id) => !(isDuel(g) && id === 'stir')), ...(isDuel(g) ? ['resSwap', 'resRoll', 'resFresh'] : [])]);
+  const toolIds = M.on(g, 'smoke') ? [shuffle(['smokeMatch', 'smokeEcho', 'smokeSwap'])[0], ...toolDeck.slice(0, nTools - 1)] : toolDeck.slice(0, nTools);
+  g.tools = toolIds.map((id) => ({ id, used: false }));
+  g.smokeBoard = M.on(g, 'smoke') ? shuffle(Object.keys(M.SMOKE_BOARDS))[0] : null;
+  g.smokeSupply = M.on(g, 'smoke') ? ROUNDS : 0;
+  g.rareBoard = M.on(g, 'rareGlass') ? shuffle(Object.keys(M.RARE_BOARDS))[0] : null;
+  g.rare = M.on(g, 'rareGlass') ? [...Array(M.RARE_SLOTS)].map(() => ({ id: g.nextDieId++, color: 'W', value: d6() })) : [];
   if (isDuel(g)) {
     // The shared bag holds exactly what the drafts need: (players + 1) dice a round.
     const per = ROUNDS * (g.players.length + 1) / COLORS.length;
     g.bag = shuffle(COLORS.flatMap((c) => Array(per).fill(c)));
     g.players.forEach((p) => { p.reserve = COLORS.flatMap((c) => Array(RESERVE_PER_COLOR).fill(c)).map((color) => ({ id: g.nextDieId++, color, value: d6() })); });
+  } else if (M.on(g, 'smoke') && !M.on(g, 'oldMaster')) {
+    // Smoke glass bag: fewer colored dice, and some gray ones mixed in.
+    const N = g.players.length;
+    g.bag = shuffle([...COLORS.flatMap((c) => Array(4 * N + 2).fill(c)), ...Array(N + 2).fill('S')]);
   } else g.bag = shuffle(COLORS.flatMap((c) => Array(18).fill(c)));
   g.firstPlayer = Math.floor(Math.random() * g.players.length);
   log(g, 'Everyone picks a window pattern.');
@@ -126,12 +164,15 @@ function choosePattern(g, pi, patternId, keep) {
   const id = p.choices.find((c) => String(c) === String(patternId));
   if (id === undefined) throw new Error('Not one of your choices');
   p.pattern = id; patternId = id; p.favor = g.patterns[patternId].difficulty;
+  // Solo vs the Old Master: tools are paid with dice, so no favor (unless Rare glass or Inspiration need it).
+  if (M.on(g, 'oldMaster') && !M.on(g, 'rareGlass') && !M.on(g, 'inspiration')) p.favor = 0;
+  if (p.insp === 'thrift') p.favor = Math.max(0, p.favor - 1);
   // Flourish: every pattern you keep earns a favor token now, and scores (or costs) its points at the end.
   if (p.flourishOffer) { p.flourishes = p.flourishOffer.filter((f) => Array.isArray(keep) && keep.includes(f)); p.favor += p.flourishes.length; }
   if (g.players.every((x) => x.pattern !== null)) beginRound(g, 1);
 }
 
-function drawDie(g) { const color = g.bag.pop(); return { id: g.nextDieId++, color, value: d6() }; }
+function drawDie(g) { const color = g.bag.length ? g.bag.pop() : COLORS[Math.floor(Math.random() * 5)]; return { id: g.nextDieId++, color, value: d6() }; }
 
 function beginRound(g, n) {
   g.phase = 'playing'; g.round = n;
@@ -139,13 +180,18 @@ function beginRound(g, n) {
   const fwd = [...Array(N)].map((_, i) => (s + i) % N);
   g.order = isDuel(g) ? fwd : [...fwd, ...[...fwd].reverse()];
   g.turn = 0;
-  g.pool = [...Array(isDuel(g) ? N + 1 : 2 * N + 1)].map(() => drawDie(g));
+  const size = M.on(g, 'oldMaster') ? 4 : isDuel(g) ? N + 1 : 2 * N + 1;
+  // Smoke glass: one gray die from the supply is always in the pool.
+  const smoke = M.on(g, 'smoke') && g.smokeSupply > 0;
+  g.pool = [...Array(size - (smoke ? 1 : 0))].map(() => drawDie(g));
+  if (smoke) { g.smokeSupply--; g.pool.push({ id: g.nextDieId++, color: 'S', value: d6() }); }
+  g.players.forEach((p) => { if (p.insp && M.INSPIRATIONS[p.insp].per === 'round') p.inspUsed = false; p.thriftUsed = false; });
   resetTurn(g);
   log(g, `Round ${n} begins.`);
 }
 
 function resetTurn(g) {
-  g.players.forEach((p) => { p.placed = false; p.placedReserve = false; p.toolUsed = false; }); g.lock = null;
+  g.players.forEach((p) => { p.placed = false; p.placedReserve = false; p.toolUsed = false; p.extraPlace = false; }); g.lock = null;
   g.deadline = g.mode === 'timed' && g.phase === 'playing' ? Date.now() + TURN_MS : null;
 }
 
@@ -167,7 +213,9 @@ function checkPlacement(win, pattern, die, cell, opt = {}) {
   else if (opt.noAdj) { if (around(cell).some((j) => win[j])) return 'Loose Pane: the cell must not touch any die'; }
   else if (!around(cell).some((j) => win[j])) return 'Dice must touch an existing die (including diagonally)';
   const req = patternCell(pattern, cell);
-  if (req && COLORS.includes(req) && !opt.ignoreColor && die.color !== req) return `That cell needs ${COLOR_NAMES[req]}`;
+  // Rare dice ignore color squares; gray dice follow the game's smoke placement card.
+  if (req && COLORS.includes(req) && !opt.ignoreColor && die.color !== 'W' && die.color !== req) return `That cell needs ${COLOR_NAMES[req]}`;
+  if (die.color === 'S' && opt.smoke && !M.SMOKE_BOARDS[opt.smoke].ok(win, cell, pattern)) return `Smoke card: ${M.SMOKE_BOARDS[opt.smoke].text}`;
   if (req && /[1-6]/.test(req) && !opt.ignoreValue && die.value !== +req) return `That cell needs a ${req}`;
   for (const j of orth(cell)) {
     if (!win[j]) continue;
@@ -177,13 +225,23 @@ function checkPlacement(win, pattern, die, cell, opt = {}) {
   return null;
 }
 
-function useFavor(g, p, toolId) {
+function useFavor(g, p, toolId, a = {}) {
   const t = g.tools.find((x) => x.id === toolId);
-  if (!t) throw new Error('That tool is not in this game');
+  if (!t || t.gone) throw new Error('That tool is not in this game');
   if (p.toolUsed) throw new Error('You already used a tool this turn');
-  const cost = t.used ? 2 : 1;
+  // Solo vs the Old Master: give up a pool die of the tool's color instead of favor; the tool is then gone.
+  if (a.payDieId) {
+    if (!M.on(g, 'oldMaster')) throw new Error('Paying with dice is only for the Old Master solo game');
+    const d = g.pool.find((x) => x.id === a.payDieId);
+    if (!d) throw new Error('Pick a pool die to pay with');
+    if (d.color !== M.TOOL_COLORS[toolId]) throw new Error(`${TOOLS[toolId].name} is paid with a ${COLOR_NAMES[M.TOOL_COLORS[toolId]]} die`);
+    if (d.id === a.dieId) throw new Error('You cannot pay with the die the tool changes');
+    return () => { g.pool = g.pool.filter((x) => x.id !== d.id); t.gone = true; t.used = true; p.toolUsed = true; log(g, `${p.name} gave up a ${COLOR_NAMES[d.color]} die to use ${TOOLS[toolId].name}.`); };
+  }
+  const normal = t.used ? 2 : 1, thrift = p.insp === 'thrift' && !p.thriftUsed && normal === 2;
+  const cost = thrift ? 1 : normal;
   if (p.favor < cost) throw new Error(`Needs ${cost} favor token${cost > 1 ? 's' : ''}`);
-  return () => { p.favor -= cost; t.used = true; p.toolUsed = true; log(g, `${p.name} used ${TOOLS[toolId].name} (${cost} favor).`); };
+  return () => { p.favor -= cost; t.used = true; p.toolUsed = true; if (thrift) p.thriftUsed = true; log(g, `${p.name} used ${TOOLS[toolId].name} (${cost} favor).`); };
 }
 
 function act(g, pi, a) {
@@ -197,27 +255,62 @@ function act(g, pi, a) {
     if (p.placedReserve) throw new Error('You already placed a reserve die this turn');
     if (a.tool === 'loose') throw new Error('Loose Pane only works on a drafted die');
     const d = p.reserve.find((x) => x.id === a.dieId); if (!d) throw new Error('Die not in your reserve');
-    const err = checkPlacement(p.window, pat, d, a.cell);
+    const err = checkPlacement(p.window, pat, d, a.cell, { smoke: g.smokeBoard });
     if (err) throw new Error(err);
     p.window[a.cell] = d; p.reserve = p.reserve.filter((x) => x.id !== d.id); p.placedReserve = true;
     log(g, `${p.name} placed a ${COLOR_NAMES[d.color]} ${d.value} from their reserve.`);
     return;
   }
   if (a.type === 'place') {
-    if (p.placed) throw new Error('You already placed a die this turn');
+    // Inspiration: Haste places a second drafted die; Insight / Colorist ignore one restriction (once a game).
+    const insp = a.insp && a.insp === p.insp ? a.insp : null;
+    if (insp && p.inspUsed) throw new Error('You already used your inspiration');
+    if (insp && !['haste', 'insight', 'colorist'].includes(insp)) throw new Error('That inspiration is not used while placing');
+    if (p.placed && insp !== 'haste') throw new Error('You already placed a die this turn');
     if (g.lock && g.lock !== a.dieId) throw new Error('You must draft the die you changed');
     const d = poolDie(a.dieId);
     let commit = null;
-    if (a.tool === 'loose') commit = useFavor(g, p, 'loose');
-    const err = checkPlacement(p.window, pat, d, a.cell, { noAdj: a.tool === 'loose' && p.window.some(Boolean) });
+    if (a.tool === 'loose') commit = useFavor(g, p, 'loose', a);
+    const err = checkPlacement(p.window, pat, d, a.cell, { noAdj: a.tool === 'loose' && p.window.some(Boolean), smoke: g.smokeBoard, ignoreValue: insp === 'insight', ignoreColor: insp === 'colorist' });
     if (err) throw new Error(err);
     if (commit) commit();
+    if (insp) { p.inspUsed = true; log(g, `${p.name} used ${M.INSPIRATIONS[insp].name}.`); }
     p.window[a.cell] = d; g.pool = g.pool.filter((x) => x.id !== d.id); p.placed = true; g.lock = null;
     log(g, `${p.name} placed a ${COLOR_NAMES[d.color]} ${d.value}.`);
     return;
   }
+  if (a.type === 'rare') {
+    // Rare glass: pay favor by the board's rule, take a rare die and place it (color rules ignored, values apply).
+    if (!M.on(g, 'rareGlass')) throw new Error('No rare glass in this game');
+    if (M.rareAt(p.window) >= 0) throw new Error('You already have a rare die in your window');
+    const d = g.rare.find((x) => x.id === a.dieId); if (!d) throw new Error('Pick a rare die');
+    const cost = M.RARE_BOARDS[g.rareBoard].cost(p.window, a.cell);
+    if (p.favor < cost) throw new Error(`That rare die costs ${cost} favor here`);
+    const err = checkPlacement(p.window, pat, d, a.cell, { smoke: g.smokeBoard });
+    if (err) throw new Error(err);
+    p.favor -= cost; p.window[a.cell] = d; g.rare = g.rare.filter((x) => x.id !== d.id);
+    log(g, `${p.name} placed a rare ${d.value} (${cost} favor).`);
+    if (!g.rare.length) g.rare = [...Array(M.RARE_SLOTS)].map(() => ({ id: g.nextDieId++, color: 'W', value: d6() }));
+    return;
+  }
+  if (a.type === 'inspire') {
+    // Inspiration abilities that change the pool: Fortune (reroll) and Barter (swap with the round track).
+    if (!p.insp || p.insp !== a.insp) throw new Error('That is not your inspiration');
+    if (p.inspUsed) throw new Error(M.INSPIRATIONS[p.insp].per === 'round' ? 'Already used this round' : 'Already used this game');
+    if (p.placed) throw new Error('Use this before drafting');
+    const d = poolDie(a.dieId);
+    if (a.insp === 'luck') { d.value = d6(); g.lock = d.id; }
+    else if (a.insp === 'barter') {
+      if (p.favor < 1) throw new Error('Barter costs 1 favor');
+      const r = g.track[a.trackRound]; const td = r && r.find((x) => x.id === a.trackDieId);
+      if (!td) throw new Error('Pick a die on the round track');
+      p.favor -= 1; g.pool[g.pool.indexOf(d)] = td; r[r.indexOf(td)] = d; g.lock = td.id;
+    } else throw new Error('That inspiration is used while placing');
+    p.inspUsed = true; log(g, `${p.name} used ${M.INSPIRATIONS[a.insp].name}.`);
+    return;
+  }
   if (a.type === 'tool') {
-    const commit = useFavor(g, p, a.tool);
+    const commit = useFavor(g, p, a.tool, a);
     const needUnplaced = () => { if (p.placed) throw new Error('Use this before drafting'); };
     switch (a.tool) {
       case 'chisel': { needUnplaced(); const d = poolDie(a.dieId); const v = d.value + (a.dir > 0 ? 1 : -1); if (v < 1 || v > 6) throw new Error('Cannot go past 1 or 6'); commit(); d.value = v; g.lock = d.id; break; }
@@ -236,9 +329,41 @@ function act(g, pi, a) {
       case 'leadKnife': case 'file': {
         const d = p.window[a.from]; if (!d) throw new Error('Pick a die in your window to move');
         const w = [...p.window]; w[a.from] = null;
-        const err = a.to === a.from ? 'Pick a different cell' : checkPlacement(w, pat, d, a.to, a.tool === 'leadKnife' ? { ignoreColor: true } : { ignoreValue: true });
+        const err = a.to === a.from ? 'Pick a different cell' : checkPlacement(w, pat, d, a.to, a.tool === 'leadKnife' ? { ignoreColor: true, smoke: g.smokeBoard } : { ignoreValue: true, smoke: g.smokeBoard });
         if (err) throw new Error(err);
         commit(); w[a.to] = d; p.window = w; break;
+      }
+      case 'resSwap': {
+        needUnplaced(); const d = poolDie(a.dieId); const rd = (p.reserve || []).find((x) => x.id === (a.resDieIds || [])[0]);
+        if (!rd) throw new Error('Pick one of your reserve dice too');
+        commit(); g.pool[g.pool.indexOf(d)] = rd; p.reserve[p.reserve.indexOf(rd)] = d; g.lock = rd.id; break;
+      }
+      case 'resRoll': {
+        const ids = (a.resDieIds || []).slice(0, 2), ds = (p.reserve || []).filter((x) => ids.includes(x.id));
+        if (!ds.length) throw new Error('Pick 1 or 2 of your reserve dice');
+        commit(); ds.forEach((d) => { d.value = d6(); }); break;
+      }
+      case 'resFresh': {
+        const ids = (a.resDieIds || []).slice(0, 2), ds = (p.reserve || []).filter((x) => ids.includes(x.id));
+        if (ds.length !== 2) throw new Error('Pick 2 of your reserve dice');
+        commit(); p.reserve = p.reserve.filter((x) => !ids.includes(x.id)); ds.forEach((d) => g.bag.splice(Math.floor(Math.random() * (g.bag.length + 1)), 0, d.color));
+        p.reserve.push(drawDie(g), drawDie(g)); break;
+      }
+      case 'smokeMatch': case 'smokeEcho': {
+        needUnplaced(); const d = poolDie(a.dieId);
+        const src = a.tool === 'smokeMatch' ? p.window.filter((x) => x && x.color === 'S') : g.pool.filter((x) => x.color === 'S' && x.id !== d.id);
+        const gd = src.find((x) => x.id === a.grayId) || src[0];
+        if (!gd) throw new Error(a.tool === 'smokeMatch' ? 'Pick a gray die in your window' : 'There must be another gray die in the pool');
+        commit(); d.value = gd.value; g.lock = d.id; break;
+      }
+      case 'smokeSwap': {
+        needUnplaced(); const d = poolDie(a.dieId); const gd = p.window[a.from];
+        if (!gd || gd.color !== 'S') throw new Error('Pick a gray die in your window');
+        if (d.color === 'S') throw new Error('Pick a non-gray pool die');
+        const w = [...p.window]; w[a.from] = null;
+        const err = w.some(Boolean) ? checkPlacement(w, pat, d, a.from, { smoke: g.smokeBoard }) : null;
+        if (err) throw new Error(err);
+        commit(); w[a.from] = d; p.window = w; g.pool[g.pool.indexOf(d)] = gd; break;
       }
       case 'loose': throw new Error('Loose Pane is used while placing a die');
       default: throw new Error('Unknown tool');
@@ -265,13 +390,16 @@ function endTurn(g, quiet) {
 }
 
 function rivalScores(g) {
-  return (g.rivals || []).map((id) => { const metrics = g.players.map((p) => M.RIVALS[id].metric(p.window)); return { id, metrics, pts: M.rankPoints(metrics) }; });
+  return (g.rivals || []).map((id) => { const metrics = g.players.map((p) => RIVAL(id).metric(p.window)); return { id, metrics, pts: M.rankPoints(metrics) }; });
 }
-// Secret color pips, or the pips on your focal squares.
+// Secret color pips, the pips on your focal squares, or your rare-glass secret. Old Master games score the better of two colors.
+const colorPips = (w, c) => w.filter((d) => d && d.color === c).reduce((s, d) => s + d.value, 0);
 function privScore(p) {
   if (p.focal) return M.FOCALS[p.focal].cells.reduce((s, i) => s + (p.window[i] ? p.window[i].value : 0), 0);
-  return p.window.filter((d) => d && d.color === p.secret).reduce((s, d) => s + d.value, 0);
+  if (p.rareSecret) return M.RARE_SECRETS[p.rareSecret].score(p.window);
+  return Math.max(colorPips(p.window, p.secret), p.secret2 ? colorPips(p.window, p.secret2) : 0);
 }
+const oldMasterScore = (g) => g.track.flat().reduce((s, d) => s + d.value, 0);
 
 function scorePlayer(g, p, rs = rivalScores(g)) {
   const w = p.window, pi = g.players.indexOf(p);
@@ -280,7 +408,7 @@ function scorePlayer(g, p, rs = rivalScores(g)) {
   const pio = (g.pioneers || []).filter((id) => g.claims[id] === pi).reduce((s, id) => s + M.PIONEERS[id].pts, 0);
   const flo = (p.flourishes || []).map((id) => ({ id, done: M.flourishDone(w, M.FLOURISHES[id]), pts: M.FLOURISHES[id].pts })).map((f) => ({ ...f, pts: f.done ? f.pts : -f.pts }));
   const priv = privScore(p);
-  const empty = w.filter((d) => !d).length;
+  const empty = w.filter((d) => !d).length * (M.on(g, 'oldMaster') ? 3 : 1);
   const total = pub.reduce((s, x) => s + x.pts, 0) + riv.reduce((s, x) => s + x.pts, 0) + pio + flo.reduce((s, x) => s + x.pts, 0) + priv + p.favor - empty;
   return { name: p.name, pub, riv, pio, flo, priv, favor: p.favor, empty: -empty, total };
 }
@@ -289,7 +417,10 @@ function finish(g) {
   g.phase = 'ended';
   const rs = rivalScores(g);
   g.results = g.players.map((p, i) => ({ i, ...scorePlayer(g, p, rs) })).sort((a, b) => b.total - a.total || b.priv - a.priv || b.favor - a.favor);
-  log(g, `Game over. ${g.results[0].name} wins with ${g.results[0].total}.`);
+  if (M.on(g, 'oldMaster')) {
+    g.target = oldMasterScore(g); g.won = g.results[0].total > g.target;
+    log(g, `Game over. ${g.won ? `${g.results[0].name} beats the Old Master` : 'The Old Master wins'}: ${g.results[0].total} against ${g.target}.`);
+  } else log(g, `Game over. ${g.results[0].name} wins with ${g.results[0].total}.`);
 }
 
 // What a given player is allowed to see.
@@ -299,15 +430,24 @@ function view(g, pi) {
     secondTurn: isSecondTurn(g), pool: g.pool, track: g.track, lock: g.lock, log: g.log.slice(-25), results: g.results, you: pi,
     objectives: g.objectives.map((id) => ({ id, name: OBJ(id).name, text: OBJ(id).text, pts: OBJ(id).pts,
       mine: g.players[pi] ? OBJ(id).score(g.players[pi].window) : 0 })),
-    rivals: (g.rivals || []).map((id) => ({ id, name: M.RIVALS[id].name, text: M.RIVALS[id].text, metrics: g.players.map((p) => M.RIVALS[id].metric(p.window)), places: M.rankPoints(g.players.map((p) => M.RIVALS[id].metric(p.window))) })),
+    rivals: (g.rivals || []).map((id) => ({ id, name: RIVAL(id).name, text: RIVAL(id).text, metrics: g.players.map((p) => RIVAL(id).metric(p.window)), places: M.rankPoints(g.players.map((p) => RIVAL(id).metric(p.window))) })),
+    smokeBoard: g.smokeBoard ? { id: g.smokeBoard, name: M.SMOKE_BOARDS[g.smokeBoard].name, text: M.SMOKE_BOARDS[g.smokeBoard].text } : null,
+    rareBoard: g.rareBoard ? { id: g.rareBoard, name: M.RARE_BOARDS[g.rareBoard].name, text: M.RARE_BOARDS[g.rareBoard].text } : null,
+    rare: g.rare || [],
+    oldMaster: M.on(g, 'oldMaster') ? { target: g.target !== undefined ? g.target : oldMasterScore(g), won: g.won, soloTools: +g.soloTools || 3 } : null,
+    soloTools: +g.soloTools || 3,
     pioneers: (g.pioneers || []).map((id) => ({ id, name: M.PIONEERS[id].name, text: M.PIONEERS[id].text, pts: M.PIONEERS[id].pts, claimedBy: g.claims[id] === undefined ? null : g.claims[id], mineMet: g.players[pi] ? M.PIONEERS[id].met(g.players[pi].window) : false })),
     secretScore: g.players[pi] ? privScore(g.players[pi]) : 0,
-    tools: g.tools.map((t) => ({ ...t, name: TOOLS[t.id].name, text: TOOLS[t.id].text, cost: t.used ? 2 : 1 })),
+    tools: g.tools.map((t) => ({ ...t, name: TOOLS[t.id].name, text: TOOLS[t.id].text, cost: t.used ? 2 : 1, color: M.TOOL_COLORS[t.id] })),
     players: g.players.map((p, i) => ({
       name: p.name, bot: p.bot || null, connected: p.connected, window: p.window, favor: p.favor, placed: p.placed, placedReserve: !!p.placedReserve, reserve: p.reserve || [], toolUsed: p.toolUsed,
       pattern: p.pattern === null ? null : g.patterns[p.pattern], ready: p.pattern !== null,
       secret: i === pi || g.phase === 'ended' ? p.secret : null,
       focal: (i === pi || g.phase === 'ended') && p.focal ? { id: p.focal, ...M.FOCALS[p.focal] } : null,
+      secret2: i === pi || g.phase === 'ended' ? p.secret2 || null : null,
+      rareSecret: (i === pi || g.phase === 'ended') && p.rareSecret ? { id: p.rareSecret, name: M.RARE_SECRETS[p.rareSecret].name, text: M.RARE_SECRETS[p.rareSecret].text } : null,
+      insp: p.insp ? { id: p.insp, ...M.INSPIRATIONS[p.insp], used: !!p.inspUsed } : null,
+      thriftUsed: !!p.thriftUsed,
       flourishOffer: i === pi && g.phase === 'choosing' && p.flourishOffer ? p.flourishOffer.map((id) => ({ id, ...M.FLOURISHES[id] })) : [],
       flourishes: i === pi || g.phase === 'ended' ? (p.flourishes || []).map((id) => ({ id, ...M.FLOURISHES[id], done: M.flourishDone(p.window, M.FLOURISHES[id]) })) : (p.flourishes || []).map(() => null),
       choices: i === pi ? p.choices.map((id) => g.patterns[id]) : [],

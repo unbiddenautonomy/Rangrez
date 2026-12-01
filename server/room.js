@@ -85,9 +85,14 @@ class Room {
           if (g.phase !== 'lobby') throw new Error('Game already started');
           if (['original', 'custom', 'both'].includes(m.patternSet)) g.patternSet = m.patternSet;
           if (['timed', 'untimed'].includes(m.mode)) g.mode = m.mode;
+          if ([1, 2, 3, 4, 5].includes(+m.soloTools)) g.soloTools = +m.soloTools;
           if (m.modules && typeof m.modules === 'object') {
             g.modules = { ...(g.modules || {}) };
-            for (const id of Object.keys(G.MODULES)) if (id in m.modules) g.modules[id] = !!m.modules[id];
+            for (const id of Object.keys(G.MODULES)) if (id in m.modules) {
+              const why = m.modules[id] && G.MODULES[id].why(g);
+              if (why) throw new Error(why);
+              g.modules[id] = !!m.modules[id];
+            }
           }
         } else if (m.t === 'choose') G.choosePattern(g, seat, m.patternId, m.keepFlourish);
         else if (m.t === 'act') G.act(g, seat, m.action || {});
@@ -172,6 +177,9 @@ class Room {
             const pat = g.patterns[p.pattern];
             const b = Bots.bestPlacement(g, p, pat, g.lock ? g.pool.filter((d) => d.id === g.lock) : g.pool, p.bot);
             if (b) G.act(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
+          } else if (a.type === 'placeRare') {
+            const b = Bots.bestRare(g, p, p.bot);
+            if (b) G.act(g, pi, { type: 'rare', dieId: b.d.id, cell: b.i });
           } else if (a.type === 'placeBestReserve') {
             const b = Bots.bestPlacement(g, p, g.patterns[p.pattern], p.reserve || [], p.bot);
             if (b) G.act(g, pi, { type: 'place', from: 'reserve', dieId: b.d.id, cell: b.i });

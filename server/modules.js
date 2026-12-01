@@ -17,8 +17,14 @@ const MODULES = {
   pioneer: { name: 'Pioneer goals', text: 'Three extra goals are on show. The first player to reach a goal claims it at the end of their turn and scores its points.', why: (g) => (g.players.length < 2 ? 'Pioneer goals are a race, so they need at least 2 players' : null) },
   flourish: { name: 'Flourish patterns', text: 'You are dealt 2 secret two-color shapes. Keep any you like for +1 favor each: complete them for points, or lose those points if you don\'t.', why: () => null },
   mirror: { name: 'Mirror objectives', text: 'Symmetry cards join the public objectives (at least one is dealt): they reward windows that mirror themselves.', why: () => null },
-  focal: { name: 'Focal points', text: 'Replaces secret colors. You get a secret set of 5 highlighted squares and score the pips of any die on them.', why: () => null },
+  focal: { name: 'Focal points', text: 'Replaces secret colors. You get a secret set of 5 highlighted squares and score the pips of any die on them.', why: (g) => (g.modules && g.modules.rareGlass ? 'Focal points and Rare glass both replace secret colors, so only one can be used' : null) },
+  smoke: { name: 'Smoke glass', text: 'A gray smoke die joins the pool every round. Gray dice can sit next to any color but never on a colored square or beside another gray die, and a placement card limits where they go. One tool and one public objective use them.', why: () => null },
+  rareGlass: { name: 'Rare glass', text: 'A board of 3 rare iridescent dice replaces one tool. Pay favor to take one and place it ignoring color rules (values still apply); one per window. Secret colors are replaced by rare-glass secrets.', why: (g) => (g.modules && g.modules.focal ? 'Rare glass and Focal points both replace secret colors, so only one can be used' : null) },
+  inspiration: { name: 'Inspiration', text: 'Everyone gets a personal ability card, used once per round or once per game.', why: () => null },
+  oldMaster: { name: 'Solo vs the Old Master', text: 'Solo only. Draft 4 dice a round over 2 turns; you may pay for a tool by giving up a pool die of its color. Beat the total of the dice left on the round track. Empty squares cost 3.', why: (g) => (g.players.length !== 1 ? 'The Old Master is a solo challenge: it needs exactly 1 player' : g.modules && g.modules.reserve ? 'The Old Master uses its own 4-dice draft, so it can\'t be played with Private reserves' : null) },
 };
+// Mirror cards that clash with a standard objective (they can't both score well).
+const CLASHES = { mirrorColors: ['prismRows'], mirrorValues: ['numRows'], echoColors: ['prismCols'] };
 const activeModules = (g) => Object.keys(MODULES).filter((id) => g.modules && g.modules[id] && !MODULES[id].why(g));
 const on = (g, id) => !!(g.active && g.active.includes(id));
 const moduleView = (g) => Object.entries(MODULES).map(([id, m]) => ({ id, name: m.name, text: m.text, checked: !!(g.modules && g.modules[id]), disabled: m.why(g) }));
@@ -112,6 +118,56 @@ const MIRROR_OBJECTIVES = {
   mirrorColors: { name: 'Mirrored Colors', text: 'Pairs mirrored across the middle column with the same color', pts: '2 per pair', score: (w) => 2 * range(ROWS).reduce((s, r) => s + [0, 1].filter((c) => w[idx(r, c)] && w[idx(r, 4 - c)] && w[idx(r, c)].color === w[idx(r, 4 - c)].color).length, 0) },
 };
 
+// ---------- Smoke glass (gray dice) ----------
+const SMOKE_BOARDS = {
+  oddCols: { name: 'Three Arches', text: 'Gray dice only in the 1st, 3rd and 5th columns', ok: (w, i) => i % COLS % 2 === 0 },
+  ends: { name: 'Lintel and Sill', text: 'Gray dice only in the top and bottom rows', ok: (w, i) => i < COLS || i >= COLS * (ROWS - 1) },
+  apart: { name: 'Lonely Smoke', text: 'Gray dice never corner to corner with another gray die', ok: (w, i) => !diag(i).some((j) => w[j] && w[j].color === 'S') },
+  shades: { name: 'Shaded Panes', text: 'Gray dice only on squares with a value', ok: (w, i, pat) => /[1-6]/.test(pat.rows[Math.floor(i / COLS)][i % COLS]) },
+  inner: { name: 'Hidden Smoke', text: 'Gray dice never on the outer edge', ok: (w, i) => !isEdge(i) },
+};
+const grays = (w) => w.map((d, i) => (d && d.color === 'S' ? i : -1)).filter((i) => i >= 0);
+const SMOKE_OBJECTIVES = {
+  smokeCols: { name: 'Smoke Columns', text: 'Columns holding at least one gray die', pts: '3 each', score: (w) => 3 * range(COLS).filter((c) => range(ROWS).some((r) => w[idx(r, c)] && w[idx(r, c)].color === 'S')).length },
+  smokePairs: { name: 'Smoke Twins', text: 'Pairs of gray dice with the same value', pts: '6 per pair', score: (w) => 6 * [1, 2, 3, 4, 5, 6].reduce((s, v) => s + Math.floor(grays(w).filter((i) => w[i].value === v).length / 2), 0) },
+  smokeShades: { name: 'Shades of Smoke', text: 'Different values among your gray dice: 1 / 3 / 6 / 10 / 15 / 21', pts: '1–21', score: (w) => [0, 1, 3, 6, 10, 15, 21][new Set(grays(w).map((i) => w[i].value)).size] },
+};
+// Rivalry that only makes sense with gray dice.
+const SMOKE_RIVALS = {
+  smokeSpread: { name: 'Smoke Trail', text: 'Greatest distance (in squares, across + down) between two gray dice', metric: (w) => { const g = grays(w); let m = 0; for (const a of g) for (const b of g) { const [r1, c1] = rc(a), [r2, c2] = rc(b); m = Math.max(m, Math.abs(r1 - r2) + Math.abs(c1 - c2)); } return m; } },
+};
+
+// ---------- Rare glass ----------
+// Each board sets the favor price of a rare die from the state of your window.
+const RARE_BOARDS = {
+  crown: { name: 'Crown Glass', text: 'Pay favor equal to the empty squares in your top row', cost: (w) => range(COLS).filter((c) => !w[c]).length },
+  corners: { name: 'Corner Glass', text: 'Pay favor equal to your empty corners', cost: (w) => [0, 4, 15, 19].filter((i) => !w[i]).length },
+  column: { name: 'Column Glass', text: 'Pay favor equal to the empty squares in the column you place it in', cost: (w, cell) => range(ROWS).filter((r) => !w[idx(r, cell % COLS)]).length },
+};
+const RARE_SLOTS = 3;
+const rareAt = (w) => w.findIndex((d) => d && d.color === 'W');
+// Rare-glass secrets replace secret colors.
+const RARE_SECRETS = {
+  halo: { name: 'Halo', text: '2 points for each different color touching your rare die (corners count)', score: (w) => { const i = rareAt(w); if (i < 0) return 0; const around = [...orth(i), ...diag(i)].map((j) => w[j]).filter(Boolean); return 2 * new Set(around.map((d) => d.color)).size; } },
+  echo: { name: 'Echo', text: '3 points for each other die with the same value as your rare die', score: (w) => { const i = rareAt(w); return i < 0 ? 0 : 3 * w.filter((d, j) => d && j !== i && d.value === w[i].value).length; } },
+  cross: { name: 'Cross', text: 'Sum of the dice in the row and column of your rare die', score: (w) => { const i = rareAt(w); if (i < 0) return 0; const [r, c] = rc(i); return w.reduce((s, d, j) => s + (d && j !== i && (rc(j)[0] === r || rc(j)[1] === c) ? d.value : 0), 0); } },
+  embrace: { name: 'Embrace', text: '4 points for each die side by side with your rare die, plus its own value', score: (w) => { const i = rareAt(w); return i < 0 ? 0 : 4 * orth(i).filter((j) => w[j]).length + w[i].value; } },
+};
+
+// ---------- Inspiration abilities ----------
+const INSPIRATIONS = {
+  luck: { name: 'Fortune', text: 'Once a round: reroll a pool die; you must then draft it.', per: 'round' },
+  barter: { name: 'Barter', text: 'Once a round: pay 1 favor to swap a pool die with a round-track die; you must then draft it.', per: 'round' },
+  thrift: { name: 'Thrift', text: 'Start with 1 less favor. Once a round, a tool costs you only 1 favor.', per: 'round' },
+  haste: { name: 'Haste', text: 'Once a game: place a second drafted die this turn.', per: 'game' },
+  insight: { name: 'Insight', text: 'Once a game: place a die ignoring the value on its square.', per: 'game' },
+  colorist: { name: 'Colorist', text: 'Once a game: place a die ignoring the color on its square.', per: 'game' },
+};
+
+// ---------- Solo vs the Old Master ----------
+// Each tool has a color: in a solo game you can pay for it by giving up a pool die of that color.
+const TOOL_COLORS = { chisel: 'P', recast: 'R', flip: 'G', leadKnife: 'B', file: 'Y', swapTrack: 'P', stir: 'B', loose: 'Y', resSwap: 'G', resRoll: 'R', resFresh: 'Y', smokeMatch: 'B', smokeEcho: 'R', smokeSwap: 'G' };
+
 // ---------- Focal points: replace secret colors ----------
 const FOCALS = {
   lotus: { name: 'Lotus', cells: [2, 6, 7, 8, 12] },
@@ -121,4 +177,4 @@ const FOCALS = {
   jharokha: { name: 'Jharokha', cells: [1, 2, 3, 11, 13] },
 };
 
-module.exports = { MODULES, activeModules, on, moduleView, RIVALS, rankPoints, PIONEERS, FLOURISHES, flourishDone, MIRROR_OBJECTIVES, FOCALS };
+module.exports = { CLASHES, SMOKE_BOARDS, SMOKE_OBJECTIVES, SMOKE_RIVALS, RARE_BOARDS, RARE_SLOTS, RARE_SECRETS, rareAt, INSPIRATIONS, TOOL_COLORS, MODULES, activeModules, on, moduleView, RIVALS, rankPoints, PIONEERS, FLOURISHES, flourishDone, MIRROR_OBJECTIVES, FOCALS };
