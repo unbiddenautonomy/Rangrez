@@ -235,7 +235,7 @@ function renderLobby() {
     <p class="muted">Share the code <span class="code">${code}</span> or the link. Players on any device can join until the host starts. Everyone needs an account.</p>
     <ul class="players">${S.players.map((p, i) => `<li>${esc(p.name)} ${i === 0 ? '<span class="muted">(host)</span>' : ''} ${p.bot ? '<span class="muted">bot</span>' : ''} ${p.connected ? '' : '<span class="off">offline</span>'} ${isHost && p.bot ? `<button data-rmbot="${i}">Remove</button>` : ''}</li>`).join('')}</ul>
     ${S.players.length === 6 ? '<p class="why">With 6 players, tick Focal points or Rare glass: there are only 5 secret colors.</p>' : ''}
-    ${isHost && S.players.length < 6 ? `<p>Add a bot: <button data-addbot="easy">Easy</button> <button data-addbot="medium">Medium</button> <button data-addbot="hard">Hard</button></p><p class="muted">Play solo against bots, or fill empty seats while friends join.</p>` : ''}
+    ${isHost && S.players.length < 6 ? `<p>Add a bot: <button data-addbot="easy">Easy</button> <button data-addbot="medium">Medium</button> <button data-addbot="hard">Hard</button> <button data-addbot="expert">Expert</button></p><p class="muted">Play solo against bots, or fill empty seats while friends join.</p>` : ''}
     <div class="modes"><h3>Game modes <span class="muted">${isHost ? '(mix any you like)' : '(the host picks)'}</span></h3>
     ${S.modules.map((m) => `<label class="mode ${m.disabled ? 'unavail' : ''}" ${m.disabled ? `title="${esc(m.disabled)}"` : ''}>
       <input type="checkbox" data-module="${m.id}" ${m.checked && !m.disabled ? 'checked' : ''} ${!isHost || m.disabled ? 'disabled' : ''}>

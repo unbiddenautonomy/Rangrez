@@ -101,7 +101,18 @@ JSON format:
 
 ## Bots
 
-In the waiting room the host can add **Easy**, **Medium** or **Hard** bots, so you can play solo or fill empty seats. Easy places random legal dice. Medium protects restricted cells and favors its secret color. Hard also avoids moves that make cells unfillable, plays toward the public objectives and uses dice-changing tools. In simulated 3-player games Easy averages about 23 points, Medium about 44 and Hard about 50.
+In the waiting room the host can add **Easy**, **Medium**, **Hard** or **Expert** bots, so you can play solo or fill empty seats.
+
+Every level may use everything in the game: tools, Ustad dice, Inspiration abilities and apprentice cards. They differ in how well they judge a move.
+
+- **Easy** never skips a turn, but its move choices are very random, so it often misses the better spot. When a card, ability or tool looks useful it uses it 70% of the time.
+- **Medium** fills restricted squares while it can and favors its secret color. It buys a tool only for a big gain, and some randomness in its judgment means it sometimes picks a weaker move.
+- **Hard** also avoids moves that leave squares unfillable, plays toward the public objectives, buys tools for smaller gains, and plans around its Ustad dice, Inspiration ability and apprentice cards.
+- **Expert** makes almost no random choices. It scores moves with the real end-of-game scoring, counts how many dice each empty square can still take, also weighs Recast and Time Pane, and picks the window that best fits its secret goal.
+
+In simulated 4-player games with one bot of each level, Easy averages about 38 points, Medium 45, Hard 50 and Expert 53, and Expert wins about half the games. With Ustad dice, Inspiration and Apprentices on, the averages are about 50, 60, 69 and 71.
+
+`node tools/botmatch.js [games] [levels] [modes]` plays bot-only games in memory and prints each level's average score, win rate and turn time, for example `node tools/botmatch.js 200 hard,expert masterwork,inspiration,apprentice`.
 
 ## Test
 
@@ -113,7 +124,7 @@ With a server running, `PORT=3000 npm test` (Node) or `HOST=localhost:8787 npm t
 - `server/patterns.js`: the 64 built-in window patterns
 - `server/room.js`: one room's players, seats, messages, bot turns and turn clock, shared by both servers
 - `server/accounts.js`: accounts, password hashing (PBKDF2), login sessions and game lists
-- `server/bots.js`: Easy, Medium and Hard bots
+- `server/bots.js`: Easy, Medium, Hard and Expert bots
 - `server/index.js`: Node server
 - `worker/index.js`: Cloudflare Worker and Durable Objects
 - `public/`: the browser app
