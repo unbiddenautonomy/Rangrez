@@ -668,3 +668,17 @@ label.gcardx.flo { cursor: pointer; }
    and every `font:` shorthand resets font-variant-numeric, so set it on every element. */
 html, body, body * { font-variant-numeric: lining-nums !important; }
 .crown { color: var(--gold); }
+
+/* Dice roll into the pool, re-roll in place when changed, and drop into window squares. */
+@keyframes rz-roll-in {
+  0% { transform: translate(-60px, -90px) rotate(-420deg) scale(.55); opacity: 0; }
+  55% { transform: translate(6px, 6px) rotate(18deg) scale(1.06); opacity: 1; }
+  75% { transform: translate(-2px, -6px) rotate(-6deg) scale(.98); }
+  100% { transform: none; }
+}
+@keyframes rz-reroll { 0% { transform: rotate(0) scale(1); } 40% { transform: rotate(200deg) scale(.8) translateY(-8px); } 100% { transform: rotate(360deg) scale(1); } }
+@keyframes rz-drop { 0% { transform: translateY(-26px) scale(1.25); opacity: .2; filter: drop-shadow(0 18px 10px rgba(0, 0, 0, .35)); } 70% { transform: translateY(2px) scale(.97); opacity: 1; } 100% { transform: none; } }
+.pool .die.roll-in { animation: rz-roll-in .62s cubic-bezier(.2, .8, .3, 1) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.pool .die.reroll { animation: rz-reroll .5s ease-out; }
+.window .die.drop-in { animation: rz-drop .38s cubic-bezier(.2, .9, .3, 1.2); }
+@media (prefers-reduced-motion: reduce) { .pool .die.roll-in, .pool .die.reroll, .window .die.drop-in { animation: none; } }

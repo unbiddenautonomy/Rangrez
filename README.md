@@ -44,7 +44,7 @@ Create an account (name and password), press **Create a room**, then share the c
 - Each player is dealt 4 window patterns, one per difficulty tier (3 to 6), and a secret color. Difficulty = favor tokens you get.
 - 10 rounds. Each round the pool has 2 × players + 1 dice. Turn order goes around and back (1-2-3-3-2-1), so everyone drafts twice. The start player rotates each round.
 - On your turn you may place one die and use one tool, in any order, then end your turn.
-- Placement: first die on an edge or corner; every later die must touch a placed die (diagonals count). Dice of the same color or the same value may never be orthogonally adjacent. Tinted cells need that color; faded-die cells need that value.
+- Placement: your first die can go on any square; every later die must touch a placed die (diagonals count). Dice of the same color or the same value may never be orthogonally adjacent. Tinted cells need that color; faded-die cells need that value.
 - Tools cost 1 favor the first time anyone uses them in a game, then 2.
 - Scoring: 3 public objectives + pips of your secret color + favor left − 1 per empty cell.
 
@@ -68,7 +68,7 @@ The host can tick any mix of optional modes in the waiting room (`server/modules
 - **Toil objectives:** hard-won cards join the public objectives (at least one is dealt).
 - **Neighbor objectives** (3+ players): only 1 normal objective; each pair of neighbors shares a card scored on their touching columns, and both score it.
 
-- **Karigar (artisan rules)**, 1 to 4 players including solo: a standalone way to play, so ticking it switches the other modes off. First die anywhere, no identical dice in the pool, you must take a die every turn and break a square (−1) if it fits nowhere. No favor: each player gets 3 uses of each tool, and each unused use scores 1. (Adapted to Rangrez's 4 × 5 windows, so 10 rounds instead of 12.)
+- **Karigar (artisan rules)**, 1 to 4 players including solo: a standalone way to play, so ticking it switches the other modes off. No identical dice in the pool, you must take a die every turn and break a square (−1) if it fits nowhere. No favor: each player gets 3 uses of each tool, and each unused use scores 1. (Adapted to Rangrez's 4 × 5 windows, so 10 rounds instead of 12.)
 
 Rooms hold up to 6 players. With 6, tick Focal points or Rare glass (there are only 5 secret colors); Private reserves are recommended for 5 and 6.
 

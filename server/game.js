@@ -265,7 +265,8 @@ const isSecondTurn = (g) => isDuel(g) || g.turn >= g.players.length;
 function checkPlacement(win, pattern, die, cell, opt = {}) {
   if (cell < 0 || cell >= CELLS || win[cell]) return 'That square is taken';
   const empty = win.every((d) => !d);
-  if (empty) { if (!isEdge(cell) && !opt.anywhere) return 'Your first die must go on an edge or corner'; }
+  // Your first die can go on any square; every later die must touch one already placed.
+  if (empty) { /* anywhere */ }
   else if (opt.noAdj) { if (around(cell).some((j) => win[j])) return 'Loose Pane: the square must not touch any die'; }
   else if (!around(cell).some((j) => win[j])) return 'Dice must touch an existing die (including diagonally)';
   const req = patternCell(pattern, cell);

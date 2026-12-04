@@ -41,7 +41,7 @@ function connect(roomCode, first) {
 // Back to the home screen. Your seat in the game is kept; open it again from My games.
 let joinCode = '';
 async function leaveRoom() {
-  S = null; code = null; wantRoom = null;
+  seenPool = null; seenWin = null; anims.clear(); S = null; code = null; wantRoom = null;
   if (ws) { ws.onclose = null; try { ws.close(); } catch {} ws = null; }
   history.replaceState(null, '', '/');
   await loadMe(); render();
@@ -304,7 +304,7 @@ const reqOf = (pat, i) => { const ch = pat.rows[Math.floor(i / COLS)][i % COLS];
 function legal(win, pat, d, i, o = {}) {
   if (win[i]) return false;
   const empty = win.every((x) => !x), r = Math.floor(i / COLS), c = i % COLS;
-  if (empty) { if (!(r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1) && !(S && S.active && S.active.includes('karigar'))) return false; }
+  if (empty) { /* first die: any square */ }
   else if (o.noAdj) { if (nbAll(i).some((j) => win[j])) return false; }
   else if (!nbAll(i).some((j) => win[j])) return false;
   const q = reqOf(pat, i);
@@ -349,7 +349,7 @@ function targetsFor(win, pat, d, o = {}) {
 }
 
 // ---------- Player preferences (this device) ----------
-const prefs = { place: localStorage.getItem('rz-place') || 'both', assist: localStorage.getItem('rz-assist') !== 'off' };
+const prefs = { place: localStorage.getItem('rz-place') || 'both', assist: localStorage.getItem('rz-assist') !== 'off', autoEnd: localStorage.getItem('rz-autoend') !== 'off' };
 
 // ---------- Card illustrations (original diagrams) ----------
 const mini = (colors) => colors.map((c) => `<span class="mini ${c === '.' ? 'mini-empty' : 'c-' + c}"></span>`).join('');
@@ -461,6 +461,7 @@ function renderGame() {
       ${me.flourishes.length ? `<div class="me-stats flos">${me.flourishes.map((f) => `<span class="flo-chip ${f.done ? 'done' : ''}" title="Flourish: ${f.done ? 'complete' : 'not complete yet'}">${flourishArt(f)} ${esc(f.name)} <b>${f.done ? '+' : '−'}${f.pts}</b></span>`).join('')}</div>` : ''}
       <div class="prefs">
         <label class="toggle"><input type="checkbox" id="assist" ${prefs.assist ? 'checked' : ''}><span></span> Assistant <span class="muted">(red = would leave a square unfillable)</span></label>
+        <label class="toggle"><input type="checkbox" id="autoend" ${prefs.autoEnd ? 'checked' : ''}><span></span> Auto end turn <span class="muted">(once nothing else can be done)</span></label>
         <label>Place by <select id="placemode"><option value="both" ${prefs.place === 'both' ? 'selected' : ''}>Click or drag</option><option value="click" ${prefs.place === 'click' ? 'selected' : ''}>Click only</option><option value="drag" ${prefs.place === 'drag' ? 'selected' : ''}>Drag only</option></select></label>
       </div>
     </section>
@@ -514,6 +515,86 @@ function renderGame() {
   </div>
   <div id="zoom" class="zoom" hidden></div>`;
   bindGame(me);
+  animateDice();
+  maybeAutoEnd(me, duel, reserve);
+}
+
+// ---------- Auto end turn ----------
+// Most boosts (Chisel, Recast, Turn the Glass, Time Pane, Stir the Kiln, Fortune, Barter) only work before you draft.
+// After placing, a turn only goes on for: a reserve die, the move-a-die tools, Haste, Quick Hands, an apprentice card
+// to pick, or a rare die. When none of those is possible, end the turn for the player.
+const AFTER_TOOLS = ['leadKnife', 'file', 'resRoll', 'resFresh'];
+let autoEndKey = null;
+function canStillAct(me, duel, reserve) {
+  if (me.appOffer) return true;
+  if (duel && !me.placedReserve && reserve.length) return true;
+  if (S.pool.length && me.insp && me.insp.id === 'haste' && !me.insp.used) return true;
+  if ((me.appHand || []).some((c) => c && c.id === 'extraDraft') && S.pool.length) return true;
+  if ((me.turnFlags || {}).extraDraft && S.pool.length) return true;
+  if (!me.toolUsed) for (const t of S.tools) {
+    if (t.gone || !AFTER_TOOLS.includes(t.id)) continue;
+    if (['resRoll', 'resFresh'].includes(t.id) && !reserve.length) continue;
+    if (['leadKnife', 'file'].includes(t.id) && me.window.filter(Boolean).length < 2) continue;
+    if (S.oldMaster && S.pool.some((d) => d.color === t.color)) return true;
+    if (me.toolLeft ? me.toolLeft[t.id] > 0 : (me.turnFlags || {}).freeTool || me.favor >= t.cost) return true;
+  }
+  if (S.rare.length && S.rareBoard && !me.window.some((d) => d && d.color === 'W')) return [...Array(20).keys()].some((i) => !me.window[i] && RARE_COST[S.rareBoard.id](me.window, i) <= me.favor);
+  return false;
+}
+function maybeAutoEnd(me, duel, reserve) {
+  if (!prefs.autoEnd || S.current !== S.you || !me.placed) return;
+  const key = `${code}-${S.round}-${S.turn}`;
+  if (autoEndKey === key || canStillAct(me, duel, reserve)) return;
+  autoEndKey = key;
+  // A short pause so the die is seen landing before the turn moves on.
+  setTimeout(() => { if (S && S.current === S.you && `${code}-${S.round}-${S.turn}` === key) act({ type: 'pass' }); }, 650);
+}
+
+// ---------- Dice animations ----------
+// Dice that are new in the pool roll in (tumbling through random faces); a pool die whose value changed rolls again;
+// a die that is new in any window drops into its square. The page is redrawn on every update, so an animation that
+// is still running when another update arrives is picked up again where it was.
+let seenPool = null, seenWin = null;
+const anims = new Map(); // key -> { kind, start, delay }
+const ANIM_MS = { 'roll-in': 620, reroll: 500, 'drop-in': 380 };
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tumble(el, final) {
+  const pips = el.querySelectorAll('i'); if (pips.length !== 9) return;
+  let n = 0;
+  const show = (v) => { el.dataset.v = v; pips.forEach((p, k) => p.classList.toggle('on', PIPS[v].includes(k))); };
+  const h = setInterval(() => { if (++n > 7 || !el.isConnected) { clearInterval(h); if (el.isConnected) show(final); } else show(1 + Math.floor(Math.random() * 6)); }, 70);
+}
+function play(el, key, kind, delay = 0) {
+  const now = performance.now();
+  let a = anims.get(key);
+  if (kind) { a = { kind, start: now, delay }; anims.set(key, a); }
+  if (!a || !el) return;
+  const elapsed = now - a.start;
+  if (elapsed > a.delay + ANIM_MS[a.kind]) { anims.delete(key); return; }
+  el.classList.add(a.kind);
+  el.style.animationDelay = `${a.delay - elapsed}ms`;
+}
+function animateDice() {
+  const poolNow = new Map(S.pool.map((d) => [d.id, d.value]));
+  const winNow = new Map();
+  S.players.forEach((p, pi) => (p.window || []).forEach((d, i) => { if (d) winNow.set(`${pi}:${i}`, d.id); }));
+  if (!reduceMotion()) {
+    let k = 0;
+    $app.querySelectorAll('.pool:not(.reserve):not(.rare) [data-die]').forEach((el) => {
+      const id = +el.dataset.die, v = poolNow.get(id), key = 'p' + id;
+      if (!seenPool || !seenPool.has(id)) { play(el, key, 'roll-in', k++ * 70); tumble(el, v); }
+      else if (seenPool.get(id) !== v) { play(el, key, 'reroll'); tumble(el, v); }
+      else play(el, key);
+    });
+    const cellDie = (pi, i, c) => {
+      const key = `w${pi}:${i}`, d = c && c.querySelector('.die'); if (!d) return;
+      const k = `${pi}:${i}`;
+      if (seenWin && winNow.has(k) && seenWin.get(k) !== winNow.get(k)) play(d, key, 'drop-in'); else play(d, key);
+    };
+    $app.querySelectorAll('.me-window [data-idx]').forEach((c) => cellDie(S.you, +c.dataset.idx, c));
+    $app.querySelectorAll('.opp[data-zoom]').forEach((o) => o.querySelectorAll('.cell').forEach((c, i) => cellDie(+o.dataset.zoom, i, c)));
+  }
+  seenPool = poolNow; seenWin = winNow;
 }
 
 function toolButtons(id) {
@@ -587,6 +668,7 @@ function bindGame(me) {
   });
   if (prefs.place !== 'drag') q('[data-cell]', (el) => placeOn(+el.dataset.cell));
   document.getElementById('assist').onchange = (e) => { prefs.assist = e.target.checked; localStorage.setItem('rz-assist', prefs.assist ? 'on' : 'off'); render(); };
+  document.getElementById('autoend').onchange = (e) => { prefs.autoEnd = e.target.checked; localStorage.setItem('rz-autoend', prefs.autoEnd ? 'on' : 'off'); render(); };
   document.getElementById('placemode').onchange = (e) => { prefs.place = e.target.value; localStorage.setItem('rz-place', prefs.place); render(); };
   // Opponent windows: click to view full size.
   q('[data-zoom]', (el) => {
