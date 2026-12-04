@@ -44,29 +44,25 @@ function botName(existing, level) {
 }
 
 // ---------- Choosing a window ----------
-// Simulated empty cells a careful player leaves per difficulty (see tools/windows.js).
-const EXPECTED_EMPTY = { 3: 1.2, 4: 1.4, 5: 1.9, 6: 2.5 };
+// In simulated games each difficulty step above 3 costs about 3 points at the end, even counting the extra
+// favor: restricted squares keep dice from where the objectives and secret goal want them.
+const STEP_COST = 2.8;
+function rateWindow(p, pat) {
+  let s = -STEP_COST * (pat.difficulty - 3);
+  for (let i = 0; i < CELLS; i++) {
+    const q = req(pat, i);
+    if (p.secret && (q === p.secret || q === p.secret2)) s += 1.2; // squares that already ask for our secret color
+    if (p.focal && M.FOCALS[p.focal].cells.includes(i)) s += q && /[1-6]/.test(q) ? (+q - 3.5) * 0.6 : 0.4;
+  }
+  return s;
+}
 function choosePattern(g, pi, level) {
   const p = g.players[pi], choices = p.choices.map((id) => g.patterns[id]);
   if (level === 'easy') return choices[Math.floor(Math.random() * choices.length)].id;
-  if (level === 'expert') {
-    // Favor (worth about a point each, more if tools are worth buying) against expected empty cells,
-    // plus how many squares already ask for our secret color or sit on our focal squares.
-    const rate = (pat) => {
-      let s = pat.difficulty * 0.9 - (EXPECTED_EMPTY[pat.difficulty] || 2) * 1.6;
-      for (let i = 0; i < CELLS; i++) {
-        const q = req(pat, i);
-        if (p.secret && (q === p.secret || q === p.secret2)) s += 1.2;
-        if (p.focal && M.FOCALS[p.focal].cells.includes(i)) s += q && /[1-6]/.test(q) ? (+q - 3.5) * 0.6 : 0.4;
-      }
-      return s;
-    };
-    return choices.slice().sort((a, b) => rate(b) - rate(a))[0].id;
-  }
-  // Medium plays it safe; hard takes more favor for tools.
-  const want = level === 'hard' ? [5, 4, 6, 3] : [4, 3, 5, 6];
-  for (const d of want) { const x = choices.find((c) => c.difficulty === d); if (x) return x.id; }
-  return choices[0].id;
+  // Medium judges windows more loosely, so it sometimes takes a harder one.
+  const noise = level === 'medium' ? 4 : level === 'hard' ? 1 : 0;
+  const rated = choices.map((pat) => ({ pat, s: rateWindow(p, pat) + Math.random() * noise }));
+  return rated.sort((a, b) => b.s - a.s)[0].pat.id;
 }
 
 // Flourish patterns: medium and up keep the easier shapes for the favor token.
@@ -147,6 +143,7 @@ function score(g, p, pat, d, i, level) {
       const after = ustadValue(w, k, u.sym, u.rot || 0); w[i] = old;
       s += 0.6 * (after - ustadValue(w, k, u.sym, u.rot || 0)); w[i] = d;
     }
+    s += goalGain(g, p, w, i, old, d, level);
     if (st.exact) {
       // Real points this die earns now (objectives, secret goal, Ustad dice next to it, cards).
       w[i] = old; const was = windowPoints(g, p); w[i] = d;
@@ -166,6 +163,33 @@ function score(g, p, pat, d, i, level) {
     if (o === 'highPair' && d.value >= 5) s += 0.7;
     if (o === 'lowPair' && d.value <= 2) s += 0.7;
     if (o === 'midPair' && (d.value === 3 || d.value === 4)) s += 0.7;
+  }
+  return s;
+}
+
+// Pioneer goals, flourish shapes and shared neighbor cards: points this placement adds (Hard and Expert).
+// Called with die d already on cell i; old is what was there before.
+function goalGain(g, p, w, i, old, d, level) {
+  let s = 0;
+  const pi = g.players.indexOf(p);
+  const before = (fn) => { w[i] = old; const v = fn(); w[i] = d; return v; };
+  for (const id of g.pioneers || []) {
+    if (g.claims && g.claims[id] !== undefined) continue;
+    const goal = M.PIONEERS[id];
+    if (goal.met(w) && !before(() => goal.met(w))) s += goal.pts * 0.9;
+  }
+  if (level !== 'expert') { // Expert already counts finished flourishes in its exact scoring
+    for (const id of p.flourishes || []) {
+      const f = M.FLOURISHES[id];
+      if (M.flourishDone(w, f) && !before(() => M.flourishDone(w, f))) s += f.pts;
+    }
+  }
+  const N = g.players.length, cards = g.neighborCards || [];
+  if (cards.length && (i % COLS === 0 || i % COLS === COLS - 1)) {
+    const right = (k) => M.rightCol(g.players[k].window), left = (k) => M.leftCol(g.players[k].window);
+    // Card pi is shared with the next player (my right column), card pi-1 with the previous one (my left column).
+    const mine = () => M.NEIGHBOR_OBJECTIVES[cards[pi]].score(right(pi), left((pi + 1) % N)) + M.NEIGHBOR_OBJECTIVES[cards[(pi - 1 + N) % N]].score(right((pi - 1 + N) % N), left(pi));
+    s += 0.7 * (mine() - before(mine));
   }
   return s;
 }
@@ -249,6 +273,19 @@ function pickApprentice(g, pi, level) {
 const hasCard = (p, id) => (p.appHand || []).includes(id);
 
 // ---------- Playing a turn ----------
+// What a tool costs this player right now, in points (a favor token is worth about a point at the end,
+// a bit more while tools remain), or null if they can't use it.
+function toolPoints(g, p, id, level) {
+  const t = g.tools.find((x) => x.id === id);
+  if (!t || t.gone || p.toolUsed || on(g, 'oldMaster')) return null;
+  if (p.toolLeft) return p.toolLeft[id] > 0 ? 1 : null; // Karigar: each unused use scores 1
+  const normal = t.used ? 2 : 1, cost = p.freeTool ? 0 : p.insp === 'thrift' && !p.thriftUsed && normal === 2 ? 1 : normal;
+  if (p.favor < cost || (p.favor - cost < 1 && g.round < 8 && level !== 'expert')) return null;
+  return cost * (g.round >= 9 ? 1 : 1.3);
+}
+const smart = (level) => level === 'hard' || level === 'expert';
+// Empty squares that no die could ever fill now.
+const deadCount = (w, pat) => [...Array(CELLS).keys()].filter((j) => !w[j] && !options(w, pat, j)).length;
 const tryAct = (g, pi, a) => { try { G.act(g, pi, a); return true; } catch { return false; } };
 const poolFor = (g) => (g.lock ? g.pool.filter((d) => d.id === g.lock) : g.pool);
 
@@ -308,6 +345,12 @@ function bestDraft(g, pi, level) {
   if (st.cards) for (const [card, opt] of [['freeColor', { ignoreColor: true }], ['freeValue', { ignoreValue: true }]]) {
     if (hasCard(p, card)) bend.push({ opt, cost: 1.5 - g.round * 0.1, use: (b) => tryAct(g, pi, { type: 'appUse', card }) && tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i }) });
   }
+  // Loose Pane: place the drafted die on a square touching no die, for favor.
+  const lp = smart(level) && p.window.some(Boolean) && !p.placed ? toolPoints(g, p, 'loose', level) : null;
+  if (lp !== null) {
+    const b = bestPlacement(g, p, pat, dice, level, { noAdj: true });
+    if (b) opts.push({ s: b.s - lp - st.margin, run: () => tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i, tool: 'loose' }) });
+  }
   for (const x of bend) {
     if (!maybe(level)) continue;
     const b = bestPlacement(g, p, pat, dice, level, x.opt);
@@ -332,13 +375,27 @@ function takeTurn(g, pi, level) {
     const gain = avg - x.cost - (base ? base.s : -4);
     if (gain > st.margin && (!change || gain > change.gain)) change = { ...x, gain };
   }
+  // Stir the Kiln (second turn of a round, before drafting): is a fresh roll of the whole pool worth it on average?
+  const stirCost = smart(level) && !p.placed && !g.lock && !on(g, 'reserve') && g.turn >= g.players.length ? toolPoints(g, p, 'stir', level) : null;
+  if (stirCost !== null && g.pool.length) {
+    let total = 0; const tries = 8;
+    for (let k = 0; k < tries; k++) {
+      const rolled = g.pool.map((d) => ({ ...d, value: 1 + Math.floor(Math.random() * 6) }));
+      const b = bestPlacement(g, p, pat, rolled, level); total += b ? b.s : -4;
+    }
+    const gain = total / tries - stirCost - (base ? base.s : -4);
+    if (gain > st.margin && (!change || gain > change.gain)) change = { act: { type: 'tool', tool: 'stir' }, gain, stir: true };
+  }
   if (change && !maybe(level)) change = null;
   if (change && change.act.type === 'tool' && hasCard(p, 'freeTool')) tryAct(g, pi, { type: 'appUse', card: 'freeTool' }); // Borrowed Tools makes it free
   if (change && tryAct(g, pi, change.act)) {
-    const b = bestPlacement(g, p, pat, poolFor(g), level);
-    if (b) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
+    if (change.stir) { const d = bestDraft(g, pi, level); if (d) d.run(); } else {
+      const b = bestPlacement(g, p, pat, poolFor(g), level);
+      if (b) tryAct(g, pi, { type: 'place', dieId: b.d.id, cell: b.i });
+    }
   } else if (base) base.run();
   breakIfStuck(g, pi);
+  if (smart(level)) moveDie(g, pi, level);
   pickApprentice(g, pi, level);
 
   // A second drafted die: Haste (once a game) or the Quick Hands card, when a good spot is open.
@@ -358,6 +415,29 @@ function takeTurn(g, pi, level) {
     const b = bestRare(g, p, level);
     if (b && maybe(level)) { tryAct(g, pi, { type: 'rare', dieId: b.d.id, cell: b.i }); pickApprentice(g, pi, level); }
   }
+}
+
+// Lead Knife / Glazier's File: move a die in the window when that rescues squares no die could fill any more.
+function moveDie(g, pi, level) {
+  const p = g.players[pi], pat = g.patterns[p.pattern], w = p.window, emptyCost = on(g, 'oldMaster') ? 3 : 1;
+  let best = null;
+  for (const id of ['leadKnife', 'file']) {
+    const cost = toolPoints(g, p, id, level);
+    if (cost === null) continue;
+    const dead0 = deadCount(w, pat), ignore = id === 'leadKnife' ? { ignoreColor: true } : { ignoreValue: true };
+    for (let from = 0; from < CELLS; from++) {
+      const d = w[from];
+      if (!d || d.sym || d.broken || d.color === 'W') continue;
+      const rest = w.slice(); rest[from] = null;
+      for (let to = 0; to < CELLS; to++) {
+        if (to === from || checkPlacement(rest, pat, d, to, { smoke: g.smokeBoard, ...ignore })) continue;
+        const moved = rest.slice(); moved[to] = d;
+        const gain = (dead0 - deadCount(moved, pat)) * emptyCost - cost;
+        if (gain > style(level).margin && (!best || gain > best.gain)) best = { gain, id, from, to };
+      }
+    }
+  }
+  if (best && maybe(level)) tryAct(g, pi, { type: 'tool', tool: best.id, from: best.from, to: best.to });
 }
 
 // Karigar: you must take a die every turn. If none fits, break the empty square that was least likely to be filled anyway.
