@@ -8,6 +8,8 @@ const ROWS = 4, COLS = 5, CELLS = 20, ROUNDS = 10;
 const TURN_MS = 2 * 60 * 1000; // timed mode: 2 minutes per turn
 const COLORS = ['R', 'Y', 'G', 'B', 'P'];
 const COLOR_NAMES = { R: 'Crimson', Y: 'Amber', G: 'Jade', B: 'Cobalt', P: 'Violet', S: 'Smoke', W: 'Rare', O: 'Ustad' };
+// "a Crimson 4", "an Amber 4": the article that goes before a color name in the log.
+const aColor = (c) => (/^[AEIOU]/.test(COLOR_NAMES[c]) ? 'an ' : 'a ') + COLOR_NAMES[c];
 
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const d6 = () => 1 + Math.floor(Math.random() * 6);
@@ -53,7 +55,7 @@ const TOOLS = {
   file: { name: "Glazier's File", text: 'Move one die in your window, ignoring value restrictions.' },
   swapTrack: { name: 'Time Pane', text: 'Swap a pool die with a die on the round track, then you must draft it.' },
   stir: { name: 'Stir the Kiln', text: 'Reroll every die in the pool. Only on your second turn of a round, before drafting.' },
-  loose: { name: 'Loose Pane', text: 'Place your drafted die in a cell not touching any other die.' },
+  loose: { name: 'Loose Pane', text: 'Place your drafted die on a square not touching any other die.' },
   // Private reserves only
   resSwap: { name: 'Bench Swap', text: 'Swap a pool die with one of your reserve dice, then you must draft the die you put in the pool.', module: 'reserve' },
   resRoll: { name: 'Warm the Bench', text: 'Reroll 1 or 2 of your reserve dice.', module: 'reserve' },
@@ -250,8 +252,10 @@ function resetTurn(g) {
 // Timed mode: if the clock ran out, the current player passes (keeping anything already placed).
 function timeout(g) {
   if (g.phase !== 'playing' || !g.deadline || Date.now() < g.deadline) return false;
-  log(g, `${g.players[current(g)].name} ran out of time.`);
-  endTurn(g, true);
+  const pi = current(g);
+  log(g, `${g.players[pi].name} ran out of time.`);
+  // Karigar: you must take a die every turn, so the clock takes one for you (placed, or breaking a square).
+  if (M.on(g, 'karigar')) forceEndTurn(g, pi); else endTurn(g, true);
   return true;
 }
 const current = (g) => g.order[g.turn];
@@ -259,16 +263,16 @@ const current = (g) => g.order[g.turn];
 const isSecondTurn = (g) => isDuel(g) || g.turn >= g.players.length;
 
 function checkPlacement(win, pattern, die, cell, opt = {}) {
-  if (cell < 0 || cell >= CELLS || win[cell]) return 'That cell is taken';
+  if (cell < 0 || cell >= CELLS || win[cell]) return 'That square is taken';
   const empty = win.every((d) => !d);
   if (empty) { if (!isEdge(cell) && !opt.anywhere) return 'Your first die must go on an edge or corner'; }
-  else if (opt.noAdj) { if (around(cell).some((j) => win[j])) return 'Loose Pane: the cell must not touch any die'; }
+  else if (opt.noAdj) { if (around(cell).some((j) => win[j])) return 'Loose Pane: the square must not touch any die'; }
   else if (!around(cell).some((j) => win[j])) return 'Dice must touch an existing die (including diagonally)';
   const req = patternCell(pattern, cell);
   // Rare dice ignore color squares; gray dice follow the game's smoke placement card.
-  if (req && COLORS.includes(req) && !opt.ignoreColor && die.color !== 'W' && die.color !== req) return `That cell needs ${COLOR_NAMES[req]}`;
+  if (req && COLORS.includes(req) && !opt.ignoreColor && die.color !== 'W' && die.color !== req) return `That square needs ${COLOR_NAMES[req]}`;
   if (die.color === 'S' && opt.smoke && !M.SMOKE_BOARDS[opt.smoke].ok(win, cell, pattern)) return `Smoke card: ${M.SMOKE_BOARDS[opt.smoke].text}`;
-  if (req && /[1-6]/.test(req) && !opt.ignoreValue && die.value !== +req) return `That cell needs a ${req}`;
+  if (req && /[1-6]/.test(req) && !opt.ignoreValue && die.value !== +req) return `That square needs a ${req}`;
   for (const j of orth(cell)) {
     if (!win[j]) continue;
     if (win[j].color === die.color) return 'Same colors cannot sit side by side';
@@ -292,7 +296,7 @@ function useFavor(g, p, toolId, a = {}) {
     if (!d) throw new Error('Pick a pool die to pay with');
     if (d.color !== M.TOOL_COLORS[toolId]) throw new Error(`${TOOLS[toolId].name} is paid with a ${COLOR_NAMES[M.TOOL_COLORS[toolId]]} die`);
     if (d.id === a.dieId) throw new Error('You cannot pay with the die the tool changes');
-    return () => { g.pool = g.pool.filter((x) => x.id !== d.id); t.gone = true; t.used = true; p.toolUsed = true; log(g, `${p.name} gave up a ${COLOR_NAMES[d.color]} die to use ${TOOLS[toolId].name}.`); };
+    return () => { g.pool = g.pool.filter((x) => x.id !== d.id); t.gone = true; t.used = true; p.toolUsed = true; log(g, `${p.name} gave up ${aColor(d.color)} die to use ${TOOLS[toolId].name}.`); };
   }
   if (p.freeTool) return () => { p.freeTool = false; t.used = true; p.toolUsed = true; log(g, `${p.name} used ${TOOLS[toolId].name} (free).`); };
   const normal = t.used ? 2 : 1, thrift = p.insp === 'thrift' && !p.thriftUsed && normal === 2;
@@ -315,7 +319,7 @@ function act(g, pi, a) {
     const err = checkPlacement(p.window, pat, d, a.cell, { smoke: g.smokeBoard });
     if (err) throw new Error(err);
     p.window[a.cell] = d; p.reserve = p.reserve.filter((x) => x.id !== d.id); p.placedReserve = true; covered(g, p, a.cell);
-    log(g, `${p.name} placed a ${COLOR_NAMES[d.color]} ${d.value} from their reserve.`);
+    log(g, `${p.name} placed ${aColor(d.color)} ${d.value} from their reserve.`);
     return;
   }
   if (a.type === 'place') {
@@ -328,6 +332,7 @@ function act(g, pi, a) {
     if (g.lock && g.lock !== a.dieId) throw new Error('You must draft the die you changed');
     const d = poolDie(a.dieId);
     let commit = null;
+    if (a.tool === 'loose' && !p.window.some(Boolean)) throw new Error('Loose Pane needs at least one die already in your window');
     if (a.tool === 'loose') commit = useFavor(g, p, 'loose', a);
     const err = checkPlacement(p.window, pat, d, a.cell, { anywhere: M.on(g, 'karigar'), noAdj: a.tool === 'loose' && p.window.some(Boolean), smoke: g.smokeBoard, ignoreValue: insp === 'insight' || p.turnIgnoreValue, ignoreColor: insp === 'colorist' || p.turnIgnoreColor });
     if (err) throw new Error(err);
@@ -335,7 +340,7 @@ function act(g, pi, a) {
     if (insp) { p.inspUsed = true; log(g, `${p.name} used ${M.INSPIRATIONS[insp].name}.`); }
     if (extra) p.extraDraft = false;
     p.window[a.cell] = d; g.pool = g.pool.filter((x) => x.id !== d.id); p.placed = true; g.lock = null; covered(g, p, a.cell);
-    log(g, `${p.name} placed a ${COLOR_NAMES[d.color]} ${d.value}.`);
+    log(g, `${p.name} placed ${aColor(d.color)} ${d.value}.`);
     return;
   }
   if (a.type === 'rare') {
@@ -433,7 +438,7 @@ function act(g, pi, a) {
       case 'leadKnife': case 'file': {
         const d = p.window[a.from]; if (!d) throw new Error('Pick a die in your window to move');
         const w = [...p.window]; w[a.from] = null;
-        const err = a.to === a.from ? 'Pick a different cell' : checkPlacement(w, pat, d, a.to, a.tool === 'leadKnife' ? { ignoreColor: true, smoke: g.smokeBoard } : { ignoreValue: true, smoke: g.smokeBoard });
+        const err = a.to === a.from ? 'Pick a different square' : checkPlacement(w, pat, d, a.to, a.tool === 'leadKnife' ? { ignoreColor: true, smoke: g.smokeBoard } : { ignoreValue: true, smoke: g.smokeBoard });
         if (err) throw new Error(err);
         commit(); w[a.to] = d; p.window = w; break;
       }
@@ -483,7 +488,7 @@ function act(g, pi, a) {
     if (a.cell < 0 || a.cell >= CELLS || p.window[a.cell]) throw new Error('Pick an empty square to break');
     if (canPlaceAnywhere(g, p, d)) throw new Error('That die still fits somewhere: you can only break a square when it fits nowhere');
     g.pool = g.pool.filter((x) => x.id !== d.id); p.window[a.cell] = { id: g.nextDieId++, color: 'K', value: 0, broken: true }; p.placed = true; g.lock = null;
-    log(g, `${p.name} could not fit a ${COLOR_NAMES[d.color]} ${d.value} and broke a square.`);
+    log(g, `${p.name} could not fit ${aColor(d.color)} ${d.value} and broke a square.`);
     return;
   }
   if (a.type === 'pass') {
@@ -574,16 +579,23 @@ function finish(g) {
   g.phase = 'ended';
   const rs = rivalScores(g);
   g.results = g.players.map((p, i) => ({ i, ...scorePlayer(g, p, rs) })).sort((a, b) => b.total - a.total || b.priv - a.priv || b.favor - a.favor);
+  // Ties on points go to the higher secret score, then more favor left. A tie on all three is a shared win.
+  const [top] = g.results, same = (r) => r.total === top.total && r.priv === top.priv && r.favor === top.favor;
+  g.results.forEach((r) => { r.winner = same(r); });
+  const winners = g.results.filter((r) => r.winner), tiedPts = g.results.filter((r) => r.total === top.total).length > 1;
+  g.tiebreak = winners.length > 1 ? 'shared' : !tiedPts ? null : g.results[1].priv !== top.priv ? 'secret' : 'favor';
+  const names = winners.map((r) => r.name);
+  g.winnerText = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} share the win` : `${names[0]} wins`;
   if (M.on(g, 'oldMaster')) {
     g.target = oldMasterScore(g); g.won = g.results[0].total > g.target;
     log(g, `Game over. ${g.won ? `${g.results[0].name} beats the Old Master` : 'The Old Master wins'}: ${g.results[0].total} against ${g.target}.`);
-  } else log(g, `Game over. ${g.results[0].name} wins with ${g.results[0].total}.`);
+  } else log(g, `Game over. ${g.winnerText} with ${top.total}${g.tiebreak === 'secret' ? ' (tied on points, decided by the secret score)' : g.tiebreak === 'favor' ? ' (tied on points and secret score, decided by favor left)' : ''}.`);
 }
 
 // What a given player is allowed to see.
 function view(g, pi) {
   return {
-    phase: g.phase, modules: M.moduleView(g), active: g.active || [], patternSet: g.patternSet || 'original', referenceAvailable: REFERENCE.ENABLED, mode: g.mode || 'untimed', deadline: g.deadline || null, now: Date.now(), round: g.round, rounds: ROUNDS, turn: g.turn, order: g.order, current: g.phase === 'playing' ? current(g) : null,
+    phase: g.phase, winnerText: g.winnerText || null, tiebreak: g.tiebreak || null, modules: M.moduleView(g), active: g.active || [], patternSet: g.patternSet || 'original', referenceAvailable: REFERENCE.ENABLED, mode: g.mode || 'untimed', deadline: g.deadline || null, now: Date.now(), round: g.round, rounds: ROUNDS, turn: g.turn, order: g.order, current: g.phase === 'playing' ? current(g) : null,
     secondTurn: isSecondTurn(g), pool: g.pool, track: g.track, lock: g.lock, log: g.log.slice(-25), results: g.results, you: pi,
     objectives: g.objectives.map((id) => ({ id, name: OBJ(id).name, text: OBJ(id).text, pts: OBJ(id).pts,
       mine: g.players[pi] ? OBJ(id).score(g.players[pi].window) : 0 })),

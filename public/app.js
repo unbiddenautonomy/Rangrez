@@ -87,6 +87,7 @@ function windowHtml(pattern, win, opts = {}) {
   return h + '</div>';
 }
 const dots = (n) => '●'.repeat(n);
+const pts = (n) => (Math.abs(n) === 1 ? 'pt' : 'pts');
 
 // ---------- Pattern editor ----------
 let editing = null;
@@ -108,7 +109,7 @@ function renderEditor() {
   $app.innerHTML = `<div class="stack">
   <div class="panel">
     <h2>${cur.id ? 'Edit' : 'New'} window pattern</h2>
-    <p class="muted">Pick a brush, then click cells to paint them. Clicking a cell that already has the brush clears it.</p>
+    <p class="muted">Pick a brush, then click squares to paint them. Clicking a square that already has the brush clears it.</p>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${brushHtml}</div>
     ${windowHtml(cur, null, { clickable: () => true })}
     <div class="row" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -185,11 +186,11 @@ function render() {
 function renderAuth() {
   $app.innerHTML = `<div class="home panel">
     <h2>Draft dice. Build a window.</h2>
-    <p class="muted">A dice-drafting game for 1 to 4 players, with friends or bots. Log in so you can leave a game and continue it later, even days later, from any device.</p>
+    <p class="muted">A dice-drafting game for 1 to 6 players, with friends or bots. Log in so you can leave a game and continue it later, even days later, from any device.</p>
     <input id="uname" placeholder="Name" maxlength="20" autocomplete="username">
     <input id="upass" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
     <div class="row"><button class="primary" id="login" style="flex:1">Log in</button><button id="register" style="flex:1">Create account</button></div>
-    <button id="gallery">Browse all 64 windows</button>
+    <button id="gallery">Browse the windows</button>
   </div>`;
   const go = async (path) => {
     const r = await api(path, 'POST', { name: document.getElementById('uname').value, password: document.getElementById('upass').value });
@@ -205,7 +206,7 @@ function renderAuth() {
 const urlCode = () => { const c = location.pathname.slice(1).toUpperCase(); return /^[A-Z]{4}$/.test(c) ? c : null; };
 function gameLine(g) {
   const yours = g.phase === 'playing' && g.turnUserId === ME.id;
-  const status = g.phase === 'lobby' ? 'Waiting room' : g.phase === 'choosing' ? 'Choosing windows' : g.phase === 'ended' ? `Finished · ${esc(g.winner)} won` : yours ? '<b class="yourturn">Your turn</b>' : `Round ${g.round}/10 · ${esc(g.turnName)}'s turn`;
+  const status = g.phase === 'lobby' ? 'Waiting room' : g.phase === 'choosing' ? 'Choosing windows' : g.phase === 'ended' ? `Finished · ${esc(g.winner)}` : yours ? '<b class="yourturn">Your turn</b>' : `Round ${g.round}/10 · ${esc(g.turnName)}'s turn`;
   const when = new Date(g.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   return `<div class="gameline ${yours ? 'mine' : ''}"><div><span class="code" style="font-size:16px">${g.code}</span> ${g.mode === 'timed' ? '⏱' : ''} <span>${status}</span>
     <div class="muted">${g.players.map(esc).join(', ')} · ${when}</div></div>
@@ -219,7 +220,7 @@ function renderHome() {
     <div class="row"><input id="code" placeholder="Room code" maxlength="4" value="${c0}"><button id="join">Join</button></div>
     <h3 style="margin-top:8px">My games</h3>
     <div class="games">${myGames.map(gameLine).join('') || '<span class="muted">No games yet. Games you join show up here, so you can pick them up again any time.</span>'}</div>
-    <button id="gallery">Browse all 64 windows</button>
+    <button id="gallery">Browse the windows</button>
     <button id="editor">Pattern editor (add your own windows)</button>
   </div>`;
   document.getElementById('editor').onclick = () => openEditor();
@@ -278,7 +279,7 @@ function renderChoosing() {
       <div class="cact"><input type="checkbox" data-keep="${f.id}" ${ui.keep.has(f.id) ? 'checked' : ''}> Keep</div></label>`).join('')}</div>` : ''}
     ${me.ready ? `<p>You chose <b>${esc(me.pattern.name)}</b>. Waiting for: ${S.players.filter((p) => !p.ready).map((p) => esc(p.name)).join(', ')}</p>` : `
     <div class="patterns">${me.choices.map((p) => `<div class="pchoice" data-pid="${p.id}">${windowHtml(p, null)}<div class="pn">${esc(p.name)}</div><div class="dots">${dots(p.difficulty)}</div><div class="muted">Difficulty ${p.difficulty}</div></div>`).join('')}</div>`}
-    <p class="legend">Tinted cells need that color. Faded dice need that value. Open cells take anything.</p>
+    <p class="legend">Tinted squares need that color. Faded dice need that value. Open squares take anything.</p>
   </div>`;
   $app.querySelectorAll('[data-keep]').forEach((el) => (el.onchange = () => { el.checked ? ui.keep.add(el.dataset.keep) : ui.keep.delete(el.dataset.keep); render(); }));
   $app.querySelectorAll('[data-pid]').forEach((el) => (el.onclick = () => send({ t: 'choose', patternId: el.dataset.pid, keepFlourish: [...ui.keep] })));
@@ -449,13 +450,13 @@ function renderGame() {
       <div class="me-head"><h3>${esc(me.name)} · ${esc(pat.name)}</h3></div>
       ${windowHtml(pat, me.window, { clickable, from: ui.from, risk: t.risk, mine: true, movable: mine && moving, cls: 'me-window', focal: me.focal && me.focal.cells, app: me.appCells, appDone: me.appCovered, ustadMet: me.ustadMet })}
       ${mDie && mine ? `<div class="ustad-place">Placing ${dieHtml(mDie)} <button id="urot">Rotate ⟳</button> <button id="ucancel">Cancel</button> <span class="muted">then click a lit square</span></div>` : ''}
-      <div class="me-stats">${me.toolLeft ? '' : `<span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span>`}<span>${me.focal ? 'Focal' : 'Secret'} ${secretHtml(me)} · <b>${S.secretScore}</b> pts</span></div>
+      <div class="me-stats">${me.toolLeft ? '' : `<span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span>`}<span>${me.focal ? 'Focal' : 'Secret'} ${secretHtml(me)} · <b>${S.secretScore}</b> ${pts(S.secretScore)}</span></div>
       ${me.insp ? `<div class="insp ${me.insp.used ? 'used' : ''} ${ui.insp === me.insp.id ? 'armed' : ''}"><b>✦ ${esc(me.insp.name)}</b> <span class="muted">${esc(me.insp.text)}${me.insp.used ? (me.insp.per === 'round' ? ' (used this round)' : ' (used)') : ''}</span>
         ${mine && !me.insp.used ? (['luck', 'barter'].includes(me.insp.id) ? `<button data-inspire="${me.insp.id}">Use</button>` : `<button data-insparm="${me.insp.id}">${ui.insp === me.insp.id ? 'Cancel' : 'Use on my next placement'}</button>`) : ''}</div>` : ''}
       ${me.appOffer ? `<div class="appoffer"><b>Apprentice card!</b> Keep one${S.appDiscardTop ? ', or take the face-up discard' : ''}:
         ${me.appOffer.map((c, k) => `<button data-apppick="${k}" title="${esc(c.text)}"><b>${esc(c.name)}</b><span>${esc(c.text)}</span></button>`).join('')}
         ${S.appDiscardTop ? `<button data-apppick="discard" title="${esc(S.appDiscardTop.text)}"><b>${esc(S.appDiscardTop.name)}</b><span>Face-up discard: ${esc(S.appDiscardTop.text)}</span></button>` : ''}</div>` : ''}
-      ${(me.appHand || []).length ? `<div class="apphand"><span class="muted">Apprentices:</span> ${me.appHand.map((c) => `<span class="appcard ${c.use}" title="${esc(c.text)}"><b>${esc(c.name)}</b> ${c.use === 'score' ? `<i>${c.pts} pts at the end</i>` : mine ? (c.id === 'nudge' ? `<button data-appuse="nudge" data-dir="-1">−</button><button data-appuse="nudge" data-dir="1">+</button>` : `<button data-appuse="${c.id}">Use</button>`) : ''}</span>`).join('')}</div>` : ''}
+      ${(me.appHand || []).length ? `<div class="apphand"><span class="muted">Apprentices:</span> ${me.appHand.map((c) => `<span class="appcard ${c.use}" title="${esc(c.text)}"><b>${esc(c.name)}</b> ${c.use === 'score' ? `<i>${c.pts} ${pts(c.pts)} at the end</i>` : mine ? (c.id === 'nudge' ? `<button data-appuse="nudge" data-dir="-1">−</button><button data-appuse="nudge" data-dir="1">+</button>` : `<button data-appuse="${c.id}">Use</button>`) : ''}</span>`).join('')}</div>` : ''}
       ${flags.ignoreColor || flags.ignoreValue || flags.extraDraft || flags.freeTool ? `<div class="muted">This turn: ${[flags.ignoreColor && 'ignore square colors', flags.ignoreValue && 'ignore square values', flags.extraDraft && 'one extra drafted die', flags.freeTool && 'next tool free'].filter(Boolean).join(', ')}</div>` : ''}
       ${me.flourishes.length ? `<div class="me-stats flos">${me.flourishes.map((f) => `<span class="flo-chip ${f.done ? 'done' : ''}" title="Flourish: ${f.done ? 'complete' : 'not complete yet'}">${flourishArt(f)} ${esc(f.name)} <b>${f.done ? '+' : '−'}${f.pts}</b></span>`).join('')}</div>` : ''}
       <div class="prefs">
@@ -491,10 +492,10 @@ function renderGame() {
       const rank = 1 + r.metrics.filter((m) => m > r.metrics[S.you]).length;
       return `<div class="gcardx rival"><div class="art">${(ART[r.id] || (() => ''))()}</div>
       <div class="ctitle">${esc(r.name)}</div><div class="ctext">${esc(r.text)}</div>
-      <div class="cmine">${S.players.map((p, i) => `<div class="rrow ${i === S.you ? 'me' : ''}">${i === S.you ? 'You' : esc(p.name)} <b>${r.metrics[i]}</b> <span class="muted">→ ${r.places[i]} pts</span></div>`).join('')}<div class="lead">You are ${['', '1st', '2nd', '3rd', '4th'][rank]}</div></div></div>`; }).join('')}</div></section>` : ''}
+      <div class="cmine">${S.players.map((p, i) => `<div class="rrow ${i === S.you ? 'me' : ''}">${i === S.you ? 'You' : esc(p.name)} <b>${r.metrics[i]}</b> <span class="muted">→ ${r.places[i]} ${pts(r.places[i])}</span></div>`).join('')}<div class="lead">You are ${['', '1st', '2nd', '3rd', '4th', '5th', '6th'][rank]}</div></div></div>`; }).join('')}</div></section>` : ''}
     ${S.pioneers.length ? `<section class="panel pioneers"><h3>Pioneer goals <span class="muted">(first to reach one claims it)</span></h3><div class="gcards">${S.pioneers.map((g) => `
       <div class="gcardx pio ${g.claimedBy !== null ? 'claimed' : g.mineMet ? 'armed' : ''}"><div class="art">${(ART['pio_' + g.id] || (() => ''))()}</div>
-        <div class="ctitle">${esc(g.name)}</div><div class="cpts">${g.pts} pts</div><div class="ctext">${esc(g.text)}</div>
+        <div class="ctitle">${esc(g.name)}</div><div class="cpts">${g.pts} ${pts(g.pts)}</div><div class="ctext">${esc(g.text)}</div>
         <div class="cmine">${g.claimedBy !== null ? `Claimed by <b>${g.claimedBy === S.you ? 'you' : esc(S.players[g.claimedBy].name)}</b>` : 'Unclaimed'}</div></div>`).join('')}</div></section>` : ''}
   </div>` : ''}
   <div class="cardrow">
@@ -643,9 +644,9 @@ function startDrag(e, el) {
 function renderEnd() {
   const objs = S.objectives;
   $app.innerHTML = `<div class="panel">
-    <h2>${S.oldMaster ? (S.oldMaster.won ? `You beat the Old Master, ${S.results[0].total} to ${S.oldMaster.target}!` : `The Old Master wins, ${S.oldMaster.target} to ${S.results[0].total}.`) : `${esc(S.results[0].name)} wins!`}</h2>
+    <h2>${S.oldMaster ? (S.oldMaster.won ? `You beat the Old Master, ${S.results[0].total} to ${S.oldMaster.target}!` : `The Old Master wins, ${S.oldMaster.target} to ${S.results[0].total}.`) : `${esc(S.winnerText || S.results[0].name + ' wins')}!`}</h2>${S.tiebreak === 'secret' ? '<p class="muted">Tied on points: the higher secret score breaks the tie.</p>' : S.tiebreak === 'favor' ? '<p class="muted">Tied on points and secret score: more favor left breaks the tie.</p>' : ''}
     <table><tr><th>Player</th>${objs.map((o) => `<th>${esc(o.name)}</th>`).join('')}${(S.rivals || []).map((r) => `<th>${esc(r.name)}</th>`).join('')}${S.pioneers.length ? '<th>Pioneer</th>' : ''}${S.active.includes('flourish') ? '<th>Flourish</th>' : ''}${S.active.includes('masterwork') ? '<th>Ustad</th>' : ''}${S.active.includes('apprentice') ? '<th>Apprentice</th>' : ''}${S.active.includes('neighbors') ? '<th>Neighbors</th>' : ''}${S.active.includes('karigar') ? '<th>Unused tools</th>' : ''}<th>${S.active.includes('focal') ? 'Focal points' : 'Secret color'}</th><th>Favor</th><th>Empty</th><th>Total</th></tr>
-    ${S.results.map((r) => `<tr><td>${esc(r.name)}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}${S.active.includes('masterwork') ? `<td>${r.ustad}</td>` : ''}${S.active.includes('apprentice') ? `<td>${r.app}</td>` : ''}${S.active.includes('neighbors') ? `<td>${r.nbr}</td>` : ''}${S.active.includes('karigar') ? `<td>${r.tools}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
+    ${S.results.map((r) => `<tr class="${r.winner ? 'win' : ''}"><td>${esc(r.name)}${r.winner ? ' <span class="crown" title="Winner">★</span>' : ''}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}${S.active.includes('masterwork') ? `<td>${r.ustad}</td>` : ''}${S.active.includes('apprentice') ? `<td>${r.app}</td>` : ''}${S.active.includes('neighbors') ? `<td>${r.nbr}</td>` : ''}${S.active.includes('karigar') ? `<td>${r.tools}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
     <div class="others" style="margin-top:16px">${S.players.map((p) => `<div class="other"><div class="nm">${esc(p.name)}</div>${windowHtml(p.pattern, p.window, { small: true })}</div>`).join('')}</div>
     <p><button id="again">Back to start</button></p>
   </div>`;
