@@ -317,7 +317,7 @@ tr:first-of-type + tr td { background: rgba(214, 178, 106, .08); }
 .me-panel h3, .opp-panel h3 { margin: 0; }
 .window.me-window { --cell: 72px; gap: 6px; padding: 10px; }
 .window.opp-window { --cell: 51px; }
-.me-head h3 { font-family: var(--serif); font-size: 20px; color: var(--gold-hi); }
+.me-head h3 { font-family: var(--serif); font-size: 20px; color: var(--gold-hi); text-transform: none; letter-spacing: .5px; }
 .me-stats { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
 .hint { margin: 0; min-height: 20px; }
 .prefs { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 13px; padding-top: 8px; border-top: 1px solid var(--line); width: 100%; }
@@ -663,3 +663,8 @@ label.gcardx.flo { cursor: pointer; }
   background-blend-mode: multiply; box-shadow: inset 0 0 0 1px rgba(40, 20, 5, .35), inset 0 2px 4px rgba(40, 20, 5, .3); opacity: .9; }
 [data-skin="wood"] .cell.c-Y { background-position: -80px -60px; } [data-skin="wood"] .cell.c-G { background-position: -160px -20px; }
 [data-skin="wood"] .cell.c-B { background-position: -40px -130px; } [data-skin="wood"] .cell.c-P { background-position: -220px -90px; }
+
+/* Full-height numbers everywhere. Cormorant Garamond draws old-style figures by default ("1/10" reads like "l/io"),
+   and every `font:` shorthand resets font-variant-numeric, so set it on every element. */
+html, body, body * { font-variant-numeric: lining-nums !important; }
+.crown { color: var(--gold); }
