@@ -131,7 +131,7 @@ class Room {
       players: g.players.map((p) => p.name),
       turnUserId: cur !== null && this.seats[cur] ? this.seats[cur].userId || null : null,
       turnName: cur !== null ? g.players[cur].name : null,
-      winner: g.results ? g.results[0].name : null,
+      winner: g.results ? g.winnerText || `${g.results[0].name} wins` : null,
     };
   }
 
