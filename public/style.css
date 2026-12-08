@@ -49,11 +49,35 @@ h1 { margin: 0; font: 600 30px/1 var(--serif); letter-spacing: 3px; text-transfo
   background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 h1 span { color: inherit; }
 h1::before { content: none; }
-/* Header logo and title: the title is set in Galada and filled with the dye swirl in every theme. */
+/* Header logo and title: the title is Rubik Vinyl by default (click it to shuffle fonts, Ctrl/Cmd+click to reset) and filled with the dye swirl in every theme. */
 h1 .logo { width: 40px; height: 40px; flex: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .25)); }
-h1 .title { display: inline-block; padding: 0 6px; text-transform: none; letter-spacing: .5px; font: 400 38px/1.25 'Galada', 'Lobster', cursive;
+h1 .title { display: inline-block; padding: 0 6px; text-transform: none; letter-spacing: .5px; font: 400 38px/48px 'Galada', 'Lobster', cursive; height: 48px;
   background: url(/title-swirl.jpg) center / cover; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .25)); }
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .25)); cursor: default; user-select: none; -webkit-user-select: none; }
+/* self-hosted title fonts for the click-to-shuffle easter egg */
+@font-face { font-family: 'Hitchcut'; src: url(/fonts/hitchcut.otf) format('opentype'); font-display: swap; }
+@font-face { font-family: 'Gulfs Display'; src: url(/fonts/gulfs-display.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'Harlow Solid'; src: url(/fonts/harlow-solid.ttf) format('truetype'); font-display: swap; }
+@font-face { font-family: 'Nectarine'; src: url(/fonts/nectarine.ttf) format('truetype'); font-display: swap; }
+@font-face { font-family: 'Blanka'; src: url(/fonts/blanka.otf) format('opentype'); font-display: swap; }
+@font-face { font-family: 'Kingred'; src: url(/fonts/kingred.otf) format('opentype'); font-display: swap; }
+@font-face { font-family: 'LOT'; src: url(/fonts/lot.otf) format('opentype'); font-display: swap; }
+@font-face { font-family: 'Chillink'; src: url(/fonts/chillink.ttf) format('truetype'); font-display: swap; }
+[data-titlefont="rubikvinyl"] h1 .title { font-family: 'Rubik Vinyl', cursive; font-size: 34px; }
+[data-titlefont="oleo"] h1 .title { font-family: 'Oleo Script', cursive; }
+[data-titlefont="pacifico"] h1 .title { font-family: 'Pacifico', cursive; font-size: 34px; }
+[data-titlefont="hitchcut"] h1 .title { font-family: 'Hitchcut', cursive; font-size: 30px; }
+[data-titlefont="gulfs"] h1 .title { font-family: 'Gulfs Display', cursive; font-size: 30px; }
+[data-titlefont="harlow"] h1 .title { font-family: 'Harlow Solid', cursive; font-size: 36px; }
+[data-titlefont="nectarine"] h1 .title { font-family: 'Nectarine', cursive; font-size: 32px; }
+[data-titlefont="blanka"] h1 .title { font-family: 'Blanka', cursive; font-size: 30px; }
+[data-titlefont="kingred"] h1 .title { font-family: 'Kingred', cursive; font-size: 38px; }
+[data-titlefont="lot"] h1 .title { font-family: 'LOT', cursive; font-size: 28px; }
+[data-titlefont="chillink"] h1 .title { font-family: 'Chillink', cursive; font-size: 34px; }
+/* The swirl drifts slowly inside the letters; Shift+click on the title turns it off (and back on). */
+@keyframes title-drift { 0% { background-position: 0% 20%; } 50% { background-position: 60% 80%; } 100% { background-position: 100% 35%; } }
+:root:not([data-titleanim="off"]) h1 .title { background-size: 260% auto; animation: title-drift 24s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { h1 .title { animation: none !important; } }
 /* light-background themes get a cooler red, blue and purple swirl */
 :is([data-theme="light"], [data-theme="pottery"], [data-theme="atelier"], [data-theme="og"]) h1 .title { background-image: url(/title-swirl-light.jpg); }
 .hdr-right { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }

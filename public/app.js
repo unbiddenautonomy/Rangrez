@@ -667,6 +667,20 @@ const THEME_DEFAULTS = { dark: ['heritage', 'classic'], light: ['heritage', 'cla
   };
 }
 
+// Easter egg: clicking the header title shuffles its font, Ctrl/Cmd+click restores the default,
+// Shift+click turns the drifting swirl off and on. Both are remembered on this device.
+const TITLE_FONTS = ['rubikvinyl', 'oleo', 'pacifico', 'galada', 'hitchcut', 'gulfs', 'harlow', 'nectarine', 'blanka', 'kingred', 'lot', 'chillink'];
+{
+  const root = document.documentElement, title = document.querySelector('h1 .title');
+  if (!TITLE_FONTS.includes(root.dataset.titlefont)) root.dataset.titlefont = TITLE_FONTS[0];
+  title.onclick = (e) => {
+    if (e.shiftKey) { const off = root.dataset.titleanim !== 'off'; root.dataset.titleanim = off ? 'off' : 'on'; localStorage.setItem('rz-titleanim', root.dataset.titleanim); return; }
+    const cur = root.dataset.titlefont, others = TITLE_FONTS.filter((f) => f !== cur);
+    const f = e.ctrlKey || e.metaKey ? TITLE_FONTS[0] : others[Math.floor(Math.random() * others.length)];
+    root.dataset.titlefont = f; localStorage.setItem('rz-titlefont', f);
+  };
+}
+
 // Dice color set, remembered on this device.
 { const sel = document.getElementById('palette'); sel.value = document.documentElement.dataset.palette; sel.onchange = () => { document.documentElement.dataset.palette = sel.value; localStorage.setItem('rz-palette', sel.value); }; }
 
