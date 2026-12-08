@@ -48,7 +48,14 @@ header {
 h1 { margin: 0; font: 600 30px/1 var(--serif); letter-spacing: 3px; text-transform: uppercase; display: flex; align-items: center; gap: 10px;
   background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 h1 span { color: inherit; }
-h1::before { content: '❖'; font-size: 18px; color: var(--gold); -webkit-text-fill-color: var(--gold); }
+h1::before { content: none; }
+/* Header logo and title: the title is filled with the dye swirl in every theme.
+   Font alternates by day of the month (set in index.html): Galada on even days, Yatra One on odd. */
+h1 .logo { width: 40px; height: 40px; flex: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .25)); }
+h1 .title { display: inline-block; padding: 0 6px; text-transform: none; letter-spacing: .5px; font: 400 38px/1.25 'Galada', 'Lobster', cursive;
+  background: url(/title-swirl.jpg) center / cover; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .25)); }
+[data-titlefont="yatra"] h1 .title { font-family: 'Yatra One', 'Galada', cursive; font-size: 32px; letter-spacing: 0; }
 .hdr-right { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 #roomInfo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .skinpick { display: flex; align-items: center; gap: 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; }
@@ -147,7 +154,7 @@ input::placeholder { color: #6f6a85; }
 
 /* ---------- Game layout ---------- */
 .game { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(320px, 1.1fr); gap: 18px; }
-@media (max-width: 860px) { .patterns .window { --cell: 44px; } .skinpick span, .skinpick { font-size: 0; } .skinpick select { font-size: 13px; } .game { grid-template-columns: 1fr; } .window { --cell: 48px; } main { padding: 14px; } header { padding: 10px 14px; } h1 { font-size: 24px; } }
+@media (max-width: 860px) { .patterns .window { --cell: 44px; } .skinpick span, .skinpick { font-size: 0; } .skinpick select { font-size: 13px; } .game { grid-template-columns: 1fr; } .window { --cell: 48px; } main { padding: 14px; } header { padding: 10px 14px; } h1 { font-size: 24px; } h1 .logo { width: 32px; height: 32px; } h1 .title { font-size: 30px; } [data-titlefont="yatra"] h1 .title { font-size: 26px; } }
 .stack { display: grid; gap: 18px; align-content: start; }
 .turnbar { padding: 14px 18px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; box-shadow: var(--shadow); }
 .turnbar b { font-family: var(--serif); font-size: 20px; }
