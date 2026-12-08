@@ -44,7 +44,7 @@ Create an account (name and password), press **Create a room**, then share the c
 - Each player is dealt 4 window patterns, one per difficulty tier (3 to 6), and a secret color. Difficulty = favor tokens you get.
 - 10 rounds. Each round the pool has 2 × players + 1 dice. Turn order goes around and back (1-2-3-3-2-1), so everyone drafts twice. The start player rotates each round.
 - On your turn you may place one die and use one tool, in any order, then end your turn.
-- Placement: first die on an edge or corner; every later die must touch a placed die (diagonals count). Dice of the same color or the same value may never be orthogonally adjacent. Tinted cells need that color; faded-die cells need that value.
+- Placement: your first die can go on any square; every later die must touch a placed die (diagonals count). Dice of the same color or the same value may never be orthogonally adjacent. Tinted cells need that color; faded-die cells need that value.
 - Tools cost 1 favor the first time anyone uses them in a game, then 2.
 - Scoring: 3 public objectives + pips of your secret color + favor left − 1 per empty cell.
 
@@ -58,7 +58,7 @@ The host can tick any mix of optional modes in the waiting room (`server/modules
 - **Flourish patterns:** two secret two-color shapes; each one kept gives +1 favor and scores its points if completed, or loses them if not.
 - **Mirror objectives:** symmetry cards join the public objectives (at least one is dealt).
 - **Focal points:** replaces secret colors with a secret set of 5 squares; score the pips on them.
-- **Smoke glass:** a gray die joins the pool each round. Gray dice never go on colored squares or beside another gray die, and a placement card limits them further. One tool and one public objective use them.
+- **Smoke glass:** a gray die joins the pool each round, and a few more are mixed into the bag. Gray dice never go on colored squares or beside another gray die, and a placement card limits them further. One tool and one public objective use them.
 - **Rare glass** (not with Focal points): a board of 3 rare dice replaces one tool. Pay favor (the board sets the price) to place one ignoring color rules; one per window. Secret colors become rare-glass secrets.
 - **Inspiration:** each player gets a personal ability, used once a round or once a game.
 - **Solo vs the Old Master** (solo only, not with Private reserves): 4 dice a round over 2 turns, tools paid with a pool die of the tool's color, 1 to 5 tools for difficulty, empty squares cost 3. Beat the total of the round track.
@@ -68,7 +68,7 @@ The host can tick any mix of optional modes in the waiting room (`server/modules
 - **Toil objectives:** hard-won cards join the public objectives (at least one is dealt).
 - **Neighbor objectives** (3+ players): only 1 normal objective; each pair of neighbors shares a card scored on their touching columns, and both score it.
 
-- **Karigar (artisan rules)**, 1 to 4 players including solo: a standalone way to play, so ticking it switches the other modes off. First die anywhere, no identical dice in the pool, you must take a die every turn and break a square (−1) if it fits nowhere. No favor: each player gets 3 uses of each tool, and each unused use scores 1. (Adapted to Rangrez's 4 × 5 windows, so 10 rounds instead of 12.)
+- **Karigar (artisan rules)**, 1 to 4 players including solo: a standalone way to play, so ticking it switches the other modes off. No identical dice in the pool, you must take a die every turn and break a square (−1) if it fits nowhere. No favor: each player gets 3 uses of each tool, and each unused use scores 1. (Adapted to Rangrez's 4 × 5 windows, so 10 rounds instead of 12.)
 
 Rooms hold up to 6 players. With 6, tick Focal points or Rare glass (there are only 5 secret colors); Private reserves are recommended for 5 and 6.
 

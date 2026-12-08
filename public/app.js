@@ -41,7 +41,7 @@ function connect(roomCode, first) {
 // Back to the home screen. Your seat in the game is kept; open it again from My games.
 let joinCode = '';
 async function leaveRoom() {
-  S = null; code = null; wantRoom = null;
+  seenPool = null; seenWin = null; anims.clear(); S = null; code = null; wantRoom = null;
   if (ws) { ws.onclose = null; try { ws.close(); } catch {} ws = null; }
   history.replaceState(null, '', '/');
   await loadMe(); render();
@@ -87,6 +87,7 @@ function windowHtml(pattern, win, opts = {}) {
   return h + '</div>';
 }
 const dots = (n) => '●'.repeat(n);
+const pts = (n) => (Math.abs(n) === 1 ? 'pt' : 'pts');
 
 // ---------- Pattern editor ----------
 let editing = null;
@@ -108,7 +109,7 @@ function renderEditor() {
   $app.innerHTML = `<div class="stack">
   <div class="panel">
     <h2>${cur.id ? 'Edit' : 'New'} window pattern</h2>
-    <p class="muted">Pick a brush, then click cells to paint them. Clicking a cell that already has the brush clears it.</p>
+    <p class="muted">Pick a brush, then click squares to paint them. Clicking a square that already has the brush clears it.</p>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${brushHtml}</div>
     ${windowHtml(cur, null, { clickable: () => true })}
     <div class="row" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -185,11 +186,11 @@ function render() {
 function renderAuth() {
   $app.innerHTML = `<div class="home panel">
     <h2>Draft dice. Build a window.</h2>
-    <p class="muted">A dice-drafting game for 1 to 4 players, with friends or bots. Log in so you can leave a game and continue it later, even days later, from any device.</p>
+    <p class="muted">A dice-drafting game for 1 to 6 players, with friends or bots. Log in so you can leave a game and continue it later, even days later, from any device.</p>
     <input id="uname" placeholder="Name" maxlength="20" autocomplete="username">
     <input id="upass" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
     <div class="row"><button class="primary" id="login" style="flex:1">Log in</button><button id="register" style="flex:1">Create account</button></div>
-    <button id="gallery">Browse all 64 windows</button>
+    <button id="gallery">Browse the windows</button>
   </div>`;
   const go = async (path) => {
     const r = await api(path, 'POST', { name: document.getElementById('uname').value, password: document.getElementById('upass').value });
@@ -205,7 +206,7 @@ function renderAuth() {
 const urlCode = () => { const c = location.pathname.slice(1).toUpperCase(); return /^[A-Z]{4}$/.test(c) ? c : null; };
 function gameLine(g) {
   const yours = g.phase === 'playing' && g.turnUserId === ME.id;
-  const status = g.phase === 'lobby' ? 'Waiting room' : g.phase === 'choosing' ? 'Choosing windows' : g.phase === 'ended' ? `Finished · ${esc(g.winner)} won` : yours ? '<b class="yourturn">Your turn</b>' : `Round ${g.round}/10 · ${esc(g.turnName)}'s turn`;
+  const status = g.phase === 'lobby' ? 'Waiting room' : g.phase === 'choosing' ? 'Choosing windows' : g.phase === 'ended' ? `Finished · ${esc(g.winner)}` : yours ? '<b class="yourturn">Your turn</b>' : `Round ${g.round}/10 · ${esc(g.turnName)}'s turn`;
   const when = new Date(g.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   return `<div class="gameline ${yours ? 'mine' : ''}"><div><span class="code" style="font-size:16px">${g.code}</span> ${g.mode === 'timed' ? '⏱' : ''} <span>${status}</span>
     <div class="muted">${g.players.map(esc).join(', ')} · ${when}</div></div>
@@ -219,7 +220,7 @@ function renderHome() {
     <div class="row"><input id="code" placeholder="Room code" maxlength="4" value="${c0}"><button id="join">Join</button></div>
     <h3 style="margin-top:8px">My games</h3>
     <div class="games">${myGames.map(gameLine).join('') || '<span class="muted">No games yet. Games you join show up here, so you can pick them up again any time.</span>'}</div>
-    <button id="gallery">Browse all 64 windows</button>
+    <button id="gallery">Browse the windows</button>
     <button id="editor">Pattern editor (add your own windows)</button>
   </div>`;
   document.getElementById('editor').onclick = () => openEditor();
@@ -278,7 +279,7 @@ function renderChoosing() {
       <div class="cact"><input type="checkbox" data-keep="${f.id}" ${ui.keep.has(f.id) ? 'checked' : ''}> Keep</div></label>`).join('')}</div>` : ''}
     ${me.ready ? `<p>You chose <b>${esc(me.pattern.name)}</b>. Waiting for: ${S.players.filter((p) => !p.ready).map((p) => esc(p.name)).join(', ')}</p>` : `
     <div class="patterns">${me.choices.map((p) => `<div class="pchoice" data-pid="${p.id}">${windowHtml(p, null)}<div class="pn">${esc(p.name)}</div><div class="dots">${dots(p.difficulty)}</div><div class="muted">Difficulty ${p.difficulty}</div></div>`).join('')}</div>`}
-    <p class="legend">Tinted cells need that color. Faded dice need that value. Open cells take anything.</p>
+    <p class="legend">Tinted squares need that color. Faded dice need that value. Open squares take anything.</p>
   </div>`;
   $app.querySelectorAll('[data-keep]').forEach((el) => (el.onchange = () => { el.checked ? ui.keep.add(el.dataset.keep) : ui.keep.delete(el.dataset.keep); render(); }));
   $app.querySelectorAll('[data-pid]').forEach((el) => (el.onclick = () => send({ t: 'choose', patternId: el.dataset.pid, keepFlourish: [...ui.keep] })));
@@ -303,7 +304,7 @@ const reqOf = (pat, i) => { const ch = pat.rows[Math.floor(i / COLS)][i % COLS];
 function legal(win, pat, d, i, o = {}) {
   if (win[i]) return false;
   const empty = win.every((x) => !x), r = Math.floor(i / COLS), c = i % COLS;
-  if (empty) { if (!(r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1) && !(S && S.active && S.active.includes('karigar'))) return false; }
+  if (empty) { /* first die: any square */ }
   else if (o.noAdj) { if (nbAll(i).some((j) => win[j])) return false; }
   else if (!nbAll(i).some((j) => win[j])) return false;
   const q = reqOf(pat, i);
@@ -348,7 +349,7 @@ function targetsFor(win, pat, d, o = {}) {
 }
 
 // ---------- Player preferences (this device) ----------
-const prefs = { place: localStorage.getItem('rz-place') || 'both', assist: localStorage.getItem('rz-assist') !== 'off' };
+const prefs = { place: localStorage.getItem('rz-place') || 'both', assist: localStorage.getItem('rz-assist') !== 'off', autoEnd: localStorage.getItem('rz-autoend') !== 'off' };
 
 // ---------- Card illustrations (original diagrams) ----------
 const mini = (colors) => colors.map((c) => `<span class="mini ${c === '.' ? 'mini-empty' : 'c-' + c}"></span>`).join('');
@@ -449,17 +450,18 @@ function renderGame() {
       <div class="me-head"><h3>${esc(me.name)} · ${esc(pat.name)}</h3></div>
       ${windowHtml(pat, me.window, { clickable, from: ui.from, risk: t.risk, mine: true, movable: mine && moving, cls: 'me-window', focal: me.focal && me.focal.cells, app: me.appCells, appDone: me.appCovered, ustadMet: me.ustadMet })}
       ${mDie && mine ? `<div class="ustad-place">Placing ${dieHtml(mDie)} <button id="urot">Rotate ⟳</button> <button id="ucancel">Cancel</button> <span class="muted">then click a lit square</span></div>` : ''}
-      <div class="me-stats">${me.toolLeft ? '' : `<span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span>`}<span>${me.focal ? 'Focal' : 'Secret'} ${secretHtml(me)} · <b>${S.secretScore}</b> pts</span></div>
+      <div class="me-stats">${me.toolLeft ? '' : `<span>Favor <span class="favor">${dots(me.favor) || '0'}</span></span>`}<span>${me.focal ? 'Focal' : 'Secret'} ${secretHtml(me)} · <b>${S.secretScore}</b> ${pts(S.secretScore)}</span></div>
       ${me.insp ? `<div class="insp ${me.insp.used ? 'used' : ''} ${ui.insp === me.insp.id ? 'armed' : ''}"><b>✦ ${esc(me.insp.name)}</b> <span class="muted">${esc(me.insp.text)}${me.insp.used ? (me.insp.per === 'round' ? ' (used this round)' : ' (used)') : ''}</span>
         ${mine && !me.insp.used ? (['luck', 'barter'].includes(me.insp.id) ? `<button data-inspire="${me.insp.id}">Use</button>` : `<button data-insparm="${me.insp.id}">${ui.insp === me.insp.id ? 'Cancel' : 'Use on my next placement'}</button>`) : ''}</div>` : ''}
       ${me.appOffer ? `<div class="appoffer"><b>Apprentice card!</b> Keep one${S.appDiscardTop ? ', or take the face-up discard' : ''}:
         ${me.appOffer.map((c, k) => `<button data-apppick="${k}" title="${esc(c.text)}"><b>${esc(c.name)}</b><span>${esc(c.text)}</span></button>`).join('')}
         ${S.appDiscardTop ? `<button data-apppick="discard" title="${esc(S.appDiscardTop.text)}"><b>${esc(S.appDiscardTop.name)}</b><span>Face-up discard: ${esc(S.appDiscardTop.text)}</span></button>` : ''}</div>` : ''}
-      ${(me.appHand || []).length ? `<div class="apphand"><span class="muted">Apprentices:</span> ${me.appHand.map((c) => `<span class="appcard ${c.use}" title="${esc(c.text)}"><b>${esc(c.name)}</b> ${c.use === 'score' ? `<i>${c.pts} pts at the end</i>` : mine ? (c.id === 'nudge' ? `<button data-appuse="nudge" data-dir="-1">−</button><button data-appuse="nudge" data-dir="1">+</button>` : `<button data-appuse="${c.id}">Use</button>`) : ''}</span>`).join('')}</div>` : ''}
+      ${(me.appHand || []).length ? `<div class="apphand"><span class="muted">Apprentices:</span> ${me.appHand.map((c) => `<span class="appcard ${c.use}" title="${esc(c.text)}"><b>${esc(c.name)}</b> ${c.use === 'score' ? `<i>${c.pts} ${pts(c.pts)} at the end</i>` : mine ? (c.id === 'nudge' ? `<button data-appuse="nudge" data-dir="-1">−</button><button data-appuse="nudge" data-dir="1">+</button>` : `<button data-appuse="${c.id}">Use</button>`) : ''}</span>`).join('')}</div>` : ''}
       ${flags.ignoreColor || flags.ignoreValue || flags.extraDraft || flags.freeTool ? `<div class="muted">This turn: ${[flags.ignoreColor && 'ignore square colors', flags.ignoreValue && 'ignore square values', flags.extraDraft && 'one extra drafted die', flags.freeTool && 'next tool free'].filter(Boolean).join(', ')}</div>` : ''}
       ${me.flourishes.length ? `<div class="me-stats flos">${me.flourishes.map((f) => `<span class="flo-chip ${f.done ? 'done' : ''}" title="Flourish: ${f.done ? 'complete' : 'not complete yet'}">${flourishArt(f)} ${esc(f.name)} <b>${f.done ? '+' : '−'}${f.pts}</b></span>`).join('')}</div>` : ''}
       <div class="prefs">
         <label class="toggle"><input type="checkbox" id="assist" ${prefs.assist ? 'checked' : ''}><span></span> Assistant <span class="muted">(red = would leave a square unfillable)</span></label>
+        <label class="toggle"><input type="checkbox" id="autoend" ${prefs.autoEnd ? 'checked' : ''}><span></span> Auto end turn <span class="muted">(once nothing else can be done)</span></label>
         <label>Place by <select id="placemode"><option value="both" ${prefs.place === 'both' ? 'selected' : ''}>Click or drag</option><option value="click" ${prefs.place === 'click' ? 'selected' : ''}>Click only</option><option value="drag" ${prefs.place === 'drag' ? 'selected' : ''}>Drag only</option></select></label>
       </div>
     </section>
@@ -491,10 +493,10 @@ function renderGame() {
       const rank = 1 + r.metrics.filter((m) => m > r.metrics[S.you]).length;
       return `<div class="gcardx rival"><div class="art">${(ART[r.id] || (() => ''))()}</div>
       <div class="ctitle">${esc(r.name)}</div><div class="ctext">${esc(r.text)}</div>
-      <div class="cmine">${S.players.map((p, i) => `<div class="rrow ${i === S.you ? 'me' : ''}">${i === S.you ? 'You' : esc(p.name)} <b>${r.metrics[i]}</b> <span class="muted">→ ${r.places[i]} pts</span></div>`).join('')}<div class="lead">You are ${['', '1st', '2nd', '3rd', '4th'][rank]}</div></div></div>`; }).join('')}</div></section>` : ''}
+      <div class="cmine">${S.players.map((p, i) => `<div class="rrow ${i === S.you ? 'me' : ''}">${i === S.you ? 'You' : esc(p.name)} <b>${r.metrics[i]}</b> <span class="muted">→ ${r.places[i]} ${pts(r.places[i])}</span></div>`).join('')}<div class="lead">You are ${['', '1st', '2nd', '3rd', '4th', '5th', '6th'][rank]}</div></div></div>`; }).join('')}</div></section>` : ''}
     ${S.pioneers.length ? `<section class="panel pioneers"><h3>Pioneer goals <span class="muted">(first to reach one claims it)</span></h3><div class="gcards">${S.pioneers.map((g) => `
       <div class="gcardx pio ${g.claimedBy !== null ? 'claimed' : g.mineMet ? 'armed' : ''}"><div class="art">${(ART['pio_' + g.id] || (() => ''))()}</div>
-        <div class="ctitle">${esc(g.name)}</div><div class="cpts">${g.pts} pts</div><div class="ctext">${esc(g.text)}</div>
+        <div class="ctitle">${esc(g.name)}</div><div class="cpts">${g.pts} ${pts(g.pts)}</div><div class="ctext">${esc(g.text)}</div>
         <div class="cmine">${g.claimedBy !== null ? `Claimed by <b>${g.claimedBy === S.you ? 'you' : esc(S.players[g.claimedBy].name)}</b>` : 'Unclaimed'}</div></div>`).join('')}</div></section>` : ''}
   </div>` : ''}
   <div class="cardrow">
@@ -513,6 +515,86 @@ function renderGame() {
   </div>
   <div id="zoom" class="zoom" hidden></div>`;
   bindGame(me);
+  animateDice();
+  maybeAutoEnd(me, duel, reserve);
+}
+
+// ---------- Auto end turn ----------
+// Most boosts (Chisel, Recast, Turn the Glass, Time Pane, Stir the Kiln, Fortune, Barter) only work before you draft.
+// After placing, a turn only goes on for: a reserve die, the move-a-die tools, Haste, Quick Hands, an apprentice card
+// to pick, or a rare die. When none of those is possible, end the turn for the player.
+const AFTER_TOOLS = ['leadKnife', 'file', 'resRoll', 'resFresh'];
+let autoEndKey = null;
+function canStillAct(me, duel, reserve) {
+  if (me.appOffer) return true;
+  if (duel && !me.placedReserve && reserve.length) return true;
+  if (S.pool.length && me.insp && me.insp.id === 'haste' && !me.insp.used) return true;
+  if ((me.appHand || []).some((c) => c && c.id === 'extraDraft') && S.pool.length) return true;
+  if ((me.turnFlags || {}).extraDraft && S.pool.length) return true;
+  if (!me.toolUsed) for (const t of S.tools) {
+    if (t.gone || !AFTER_TOOLS.includes(t.id)) continue;
+    if (['resRoll', 'resFresh'].includes(t.id) && !reserve.length) continue;
+    if (['leadKnife', 'file'].includes(t.id) && me.window.filter(Boolean).length < 2) continue;
+    if (S.oldMaster && S.pool.some((d) => d.color === t.color)) return true;
+    if (me.toolLeft ? me.toolLeft[t.id] > 0 : (me.turnFlags || {}).freeTool || me.favor >= t.cost) return true;
+  }
+  if (S.rare.length && S.rareBoard && !me.window.some((d) => d && d.color === 'W')) return [...Array(20).keys()].some((i) => !me.window[i] && RARE_COST[S.rareBoard.id](me.window, i) <= me.favor);
+  return false;
+}
+function maybeAutoEnd(me, duel, reserve) {
+  if (!prefs.autoEnd || S.current !== S.you || !me.placed) return;
+  const key = `${code}-${S.round}-${S.turn}`;
+  if (autoEndKey === key || canStillAct(me, duel, reserve)) return;
+  autoEndKey = key;
+  // A short pause so the die is seen landing before the turn moves on.
+  setTimeout(() => { if (S && S.current === S.you && `${code}-${S.round}-${S.turn}` === key) act({ type: 'pass' }); }, 650);
+}
+
+// ---------- Dice animations ----------
+// Dice that are new in the pool roll in (tumbling through random faces); a pool die whose value changed rolls again;
+// a die that is new in any window drops into its square. The page is redrawn on every update, so an animation that
+// is still running when another update arrives is picked up again where it was.
+let seenPool = null, seenWin = null;
+const anims = new Map(); // key -> { kind, start, delay }
+const ANIM_MS = { 'roll-in': 620, reroll: 500, 'drop-in': 380 };
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tumble(el, final) {
+  const pips = el.querySelectorAll('i'); if (pips.length !== 9) return;
+  let n = 0;
+  const show = (v) => { el.dataset.v = v; pips.forEach((p, k) => p.classList.toggle('on', PIPS[v].includes(k))); };
+  const h = setInterval(() => { if (++n > 7 || !el.isConnected) { clearInterval(h); if (el.isConnected) show(final); } else show(1 + Math.floor(Math.random() * 6)); }, 70);
+}
+function play(el, key, kind, delay = 0) {
+  const now = performance.now();
+  let a = anims.get(key);
+  if (kind) { a = { kind, start: now, delay }; anims.set(key, a); }
+  if (!a || !el) return;
+  const elapsed = now - a.start;
+  if (elapsed > a.delay + ANIM_MS[a.kind]) { anims.delete(key); return; }
+  el.classList.add(a.kind);
+  el.style.animationDelay = `${a.delay - elapsed}ms`;
+}
+function animateDice() {
+  const poolNow = new Map(S.pool.map((d) => [d.id, d.value]));
+  const winNow = new Map();
+  S.players.forEach((p, pi) => (p.window || []).forEach((d, i) => { if (d) winNow.set(`${pi}:${i}`, d.id); }));
+  if (!reduceMotion()) {
+    let k = 0;
+    $app.querySelectorAll('.pool:not(.reserve):not(.rare) [data-die]').forEach((el) => {
+      const id = +el.dataset.die, v = poolNow.get(id), key = 'p' + id;
+      if (!seenPool || !seenPool.has(id)) { play(el, key, 'roll-in', k++ * 70); tumble(el, v); }
+      else if (seenPool.get(id) !== v) { play(el, key, 'reroll'); tumble(el, v); }
+      else play(el, key);
+    });
+    const cellDie = (pi, i, c) => {
+      const key = `w${pi}:${i}`, d = c && c.querySelector('.die'); if (!d) return;
+      const k = `${pi}:${i}`;
+      if (seenWin && winNow.has(k) && seenWin.get(k) !== winNow.get(k)) play(d, key, 'drop-in'); else play(d, key);
+    };
+    $app.querySelectorAll('.me-window [data-idx]').forEach((c) => cellDie(S.you, +c.dataset.idx, c));
+    $app.querySelectorAll('.opp[data-zoom]').forEach((o) => o.querySelectorAll('.cell').forEach((c, i) => cellDie(+o.dataset.zoom, i, c)));
+  }
+  seenPool = poolNow; seenWin = winNow;
 }
 
 function toolButtons(id) {
@@ -586,6 +668,7 @@ function bindGame(me) {
   });
   if (prefs.place !== 'drag') q('[data-cell]', (el) => placeOn(+el.dataset.cell));
   document.getElementById('assist').onchange = (e) => { prefs.assist = e.target.checked; localStorage.setItem('rz-assist', prefs.assist ? 'on' : 'off'); render(); };
+  document.getElementById('autoend').onchange = (e) => { prefs.autoEnd = e.target.checked; localStorage.setItem('rz-autoend', prefs.autoEnd ? 'on' : 'off'); render(); };
   document.getElementById('placemode').onchange = (e) => { prefs.place = e.target.value; localStorage.setItem('rz-place', prefs.place); render(); };
   // Opponent windows: click to view full size.
   q('[data-zoom]', (el) => {
@@ -643,9 +726,9 @@ function startDrag(e, el) {
 function renderEnd() {
   const objs = S.objectives;
   $app.innerHTML = `<div class="panel">
-    <h2>${S.oldMaster ? (S.oldMaster.won ? `You beat the Old Master, ${S.results[0].total} to ${S.oldMaster.target}!` : `The Old Master wins, ${S.oldMaster.target} to ${S.results[0].total}.`) : `${esc(S.results[0].name)} wins!`}</h2>
+    <h2>${S.oldMaster ? (S.oldMaster.won ? `You beat the Old Master, ${S.results[0].total} to ${S.oldMaster.target}!` : `The Old Master wins, ${S.oldMaster.target} to ${S.results[0].total}.`) : `${esc(S.winnerText || S.results[0].name + ' wins')}!`}</h2>${S.tiebreak === 'secret' ? '<p class="muted">Tied on points: the higher secret score breaks the tie.</p>' : S.tiebreak === 'favor' ? '<p class="muted">Tied on points and secret score: more favor left breaks the tie.</p>' : ''}
     <table><tr><th>Player</th>${objs.map((o) => `<th>${esc(o.name)}</th>`).join('')}${(S.rivals || []).map((r) => `<th>${esc(r.name)}</th>`).join('')}${S.pioneers.length ? '<th>Pioneer</th>' : ''}${S.active.includes('flourish') ? '<th>Flourish</th>' : ''}${S.active.includes('masterwork') ? '<th>Ustad</th>' : ''}${S.active.includes('apprentice') ? '<th>Apprentice</th>' : ''}${S.active.includes('neighbors') ? '<th>Neighbors</th>' : ''}${S.active.includes('karigar') ? '<th>Unused tools</th>' : ''}<th>${S.active.includes('focal') ? 'Focal points' : 'Secret color'}</th><th>Favor</th><th>Empty</th><th>Total</th></tr>
-    ${S.results.map((r) => `<tr><td>${esc(r.name)}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}${S.active.includes('masterwork') ? `<td>${r.ustad}</td>` : ''}${S.active.includes('apprentice') ? `<td>${r.app}</td>` : ''}${S.active.includes('neighbors') ? `<td>${r.nbr}</td>` : ''}${S.active.includes('karigar') ? `<td>${r.tools}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
+    ${S.results.map((r) => `<tr class="${r.winner ? 'win' : ''}"><td>${esc(r.name)}${r.winner ? ' <span class="crown" title="Winner">★</span>' : ''}</td>${r.pub.map((x) => `<td>${x.pts}</td>`).join('')}${(r.riv || []).map((x) => `<td>${x.pts} <span class="muted">(${x.metric})</span></td>`).join('')}${S.pioneers.length ? `<td>${r.pio}</td>` : ''}${S.active.includes('flourish') ? `<td>${r.flo.reduce((s, f) => s + f.pts, 0)}</td>` : ''}${S.active.includes('masterwork') ? `<td>${r.ustad}</td>` : ''}${S.active.includes('apprentice') ? `<td>${r.app}</td>` : ''}${S.active.includes('neighbors') ? `<td>${r.nbr}</td>` : ''}${S.active.includes('karigar') ? `<td>${r.tools}</td>` : ''}<td>${r.priv} ${secretHtml(S.players[r.i])}</td><td>${r.favor}</td><td>${r.empty}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>
     <div class="others" style="margin-top:16px">${S.players.map((p) => `<div class="other"><div class="nm">${esc(p.name)}</div>${windowHtml(p.pattern, p.window, { small: true })}</div>`).join('')}</div>
     <p><button id="again">Back to start</button></p>
   </div>`;
