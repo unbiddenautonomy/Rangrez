@@ -13,7 +13,7 @@ const { Accounts, handleAccountRoute, readCookie, ACCOUNT_ROUTES } = require('./
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, '..', 'public');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json' };
 const KEEP_MS = 30 * 864e5; // rooms are kept for 30 days without activity
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
