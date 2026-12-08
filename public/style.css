@@ -53,7 +53,7 @@ h1::before { content: none; }
 h1 .logo { width: 40px; height: 40px; flex: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .25)); }
 h1 .title { display: inline-block; padding: 0 6px; text-transform: none; letter-spacing: .5px; font: 400 38px/48px 'Galada', 'Lobster', cursive; height: 48px;
   background: url(/title-swirl.jpg) center / cover; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .25)); cursor: default; user-select: none; -webkit-user-select: none; }
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .25)); cursor: default; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
 /* self-hosted title fonts for the click-to-shuffle easter egg */
 @font-face { font-family: 'Hitchcut'; src: url(/fonts/hitchcut.otf) format('opentype'); font-display: swap; }
 @font-face { font-family: 'Gulfs Display'; src: url(/fonts/gulfs-display.woff2) format('woff2'); font-display: swap; }
@@ -74,7 +74,7 @@ h1 .title { display: inline-block; padding: 0 6px; text-transform: none; letter-
 [data-titlefont="kingred"] h1 .title { font-family: 'Kingred', cursive; font-size: 38px; }
 [data-titlefont="lot"] h1 .title { font-family: 'LOT', cursive; font-size: 28px; }
 [data-titlefont="chillink"] h1 .title { font-family: 'Chillink', cursive; font-size: 34px; }
-/* The swirl drifts slowly inside the letters; Shift+click on the title turns it off (and back on). */
+/* The swirl drifts slowly inside the letters; Shift+click or a sideways swipe on the title turns it off (and back on). */
 @keyframes title-drift { 0% { background-position: 0% 20%; } 50% { background-position: 60% 80%; } 100% { background-position: 100% 35%; } }
 :root:not([data-titleanim="off"]) h1 .title { background-size: 260% auto; animation: title-drift 24s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { h1 .title { animation: none !important; } }
