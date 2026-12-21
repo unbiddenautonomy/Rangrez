@@ -6,9 +6,9 @@ const HOST = process.env.HOST || 'localhost:' + (process.env.PORT || 3000);
 const N = +process.argv[2] || 3;
 const bots = []; let code;
 async function bot(name, create) {
-  // Every player needs an account: register a throwaway one and use its session cookie.
+  // The host registers a throwaway account; everyone else plays as a guest. Both use a cookie.
   name = name + Math.random().toString(36).slice(2, 7);
-  const reg = await fetch('http://' + HOST + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, password: 'test-only-pw' }) });
+  const reg = await fetch('http://' + HOST + (create ? '/api/register' : '/api/guest'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, password: 'test-only-pw' }) });
   const cookie = (reg.headers.get('set-cookie') || '').split(';')[0];
   if (create) code = (await fetch('http://' + HOST + '/api/new-room').then((r) => r.json())).code;
   return new Promise((res) => {

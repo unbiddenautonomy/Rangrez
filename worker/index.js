@@ -2,7 +2,7 @@
 // - Static files in /public are served by Workers Static Assets (see wrangler.jsonc).
 // - Each room is a Durable Object (GameRoom) named by its 4-letter code. It holds the live
 //   WebSockets, saves the game after every change, and uses an alarm for timed turns.
-// - Accounts, login sessions and each player's game list live in one Durable Object
+// - Accounts, guests, login sessions and each player's game list live in one Durable Object
 //   (AccountStore) with built-in SQLite storage. No separate database to set up.
 // - Custom window patterns live in one Durable Object (PatternLibrary).
 import { DurableObject } from 'cloudflare:workers';
@@ -29,7 +29,7 @@ export default {
     if (ws) {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
       const user = await whoami(env, request);
-      if (!user) return new Response('Log in first', { status: 401 });
+      if (!user) return new Response('Log in or play as a guest first', { status: 401 });
       const code = ws[1].toUpperCase();
       // The room trusts this header, so it is always set here and never taken from the client.
       const headers = new Headers(request.headers);
@@ -39,7 +39,7 @@ export default {
     if (ACCOUNT_ROUTES.test(url.pathname)) return accountStore(env).fetch(request);
     if (url.pathname === '/api/new-room') return json({ code: randomCode() });
     if (url.pathname.startsWith('/api/patterns')) {
-      if (request.method !== 'GET' && !(await whoami(env, request))) return json({ error: 'Log in first' }, 401);
+      if (request.method !== 'GET' && !(await whoami(env, request))) return json({ error: 'Log in or play as a guest first' }, 401);
       return library(env).fetch(request);
     }
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
@@ -58,8 +58,7 @@ export class AccountStore extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/internal/whoami') {
-      const { readCookie } = accountLib;
-      return json({ user: await this.accounts.userFromToken(readCookie(request.headers.get('cookie'))) });
+      return json({ user: await this.accounts.identify(request.headers.get('cookie')) });
     }
     if (url.pathname === '/internal/summary') {
       const { code, ids, summary } = await request.json();
@@ -70,7 +69,9 @@ export class AccountStore extends DurableObject {
       method: request.method, path: url.pathname, cookie: request.headers.get('cookie'),
       secure: url.protocol === 'https:', body: () => request.json(),
     });
-    return json(r.body, r.status, r.cookie ? { 'Set-Cookie': r.cookie } : {});
+    const res = json(r.body, r.status);
+    for (const c of r.cookies || []) res.headers.append('Set-Cookie', c);
+    return res;
   }
 }
 

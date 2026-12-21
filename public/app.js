@@ -9,7 +9,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 let ws, S = null, code = null, isHost = false;
 let ui = { die: null, tool: null, from: null, trackDie: null, keep: new Set(), resSel: new Set(), insp: null };
-let ME = null, myGames = [], clockSkew = 0; // logged-in user, their games, server-minus-local clock
+let ME = null, myGames = [], clockSkew = 0; // logged-in user or guest, their games, server-minus-local clock
+let signingIn = false; // a guest opened the log-in form
 const api = async (path, method = 'GET', body) => {
   const r = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
@@ -36,7 +37,7 @@ function connect(roomCode, first) {
     else if (m.t === 'resumeFailed') { const c = m.code; leaveRoom(); if (m.open) { joinCode = c; toast(`Room ${c} is open: press Join to take a seat`); render(); } else toast(`No game with code ${c} for you`); }
     else if (m.t === 'left') leaveRoom();
   };
-  sock.onclose = () => { if (ws !== sock || !wantRoom) return; if (!S) { leaveRoom(); return toast('Could not open that room. Are you logged in?'); } toast('Connection lost, reconnecting…'); setTimeout(() => { if (ws === sock && wantRoom) connect(wantRoom); }, 1500); };
+  sock.onclose = () => { if (ws !== sock || !wantRoom) return; if (!S) { leaveRoom(); return toast('Could not open that room. Please try again.'); } toast('Connection lost, reconnecting…'); setTimeout(() => { if (ws === sock && wantRoom) connect(wantRoom); }, 1500); };
 }
 // Back to the home screen. Your seat in the game is kept; open it again from My games.
 let joinCode = '';
@@ -174,32 +175,46 @@ function render() {
   if (gallery && !S) return renderGallery();
   if (editing && !S) return renderEditor();
   document.getElementById('roomInfo').innerHTML = (code ? `<span class="muted">Room</span> <span class="code">${code}</span> <button id="copy">Copy link</button> <button id="home">My games</button>` : '')
-    + (ME && !code ? `<span class="muted">${esc(ME.name)}</span> <button id="logout">Log out</button>` : '');
+    + (ME && !code ? (ME.guest ? `<span class="muted">${esc(ME.name)} (guest)</span> ${signingIn ? '' : '<button id="signin">Log in</button>'}` : `<span class="muted">${esc(ME.name)}</span> <button id="logout">Log out</button>`) : '');
   const c = document.getElementById('copy'); if (c) c.onclick = () => { navigator.clipboard?.writeText(location.origin + '/' + code); toast('Link copied'); };
   const h = document.getElementById('home'); if (h) h.onclick = () => leaveRoom();
-  const lo = document.getElementById('logout'); if (lo) lo.onclick = async () => { await api('/api/logout', 'POST'); ME = null; myGames = []; render(); };
-  if (!ME) return renderAuth();
+  const lo = document.getElementById('logout'); if (lo) lo.onclick = async () => { await api('/api/logout', 'POST'); await loadMe(); render(); };
+  const si = document.getElementById('signin'); if (si) si.onclick = () => { signingIn = true; render(); };
+  if (!ME || (ME.guest && signingIn && !S)) return renderAuth();
   if (!S) return renderHome();
   ({ lobby: renderLobby, choosing: renderChoosing, playing: renderGame, ended: renderEnd })[S.phase]();
 }
 
 function renderAuth() {
+  const upgrading = !!(ME && ME.guest);
   $app.innerHTML = `<div class="home panel">
-    <h2>Draft dice. Build a window.</h2>
-    <p class="muted">A dice-drafting game for 1 to 6 players, with friends or bots. Log in so you can leave a game and continue it later, even days later, from any device.</p>
-    <input id="uname" placeholder="Name" maxlength="20" autocomplete="username">
+    <h2>${upgrading ? 'Keep your games' : 'Draft dice. Build a window.'}</h2>
+    <p class="muted">${upgrading ? 'Log in or create an account and your games come with you. Then you can pick them up from any device.' : 'A dice-drafting game for 1 to 6 players, with friends or bots. Log in so you can leave a game and continue it later, even days later, from any device.'}</p>
+    <input id="uname" placeholder="Name" maxlength="20" autocomplete="username" value="${upgrading ? esc(ME.name) : ''}">
     <input id="upass" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
     <div class="row"><button class="primary" id="login" style="flex:1">Log in</button><button id="register" style="flex:1">Create account</button></div>
+    ${upgrading ? '<button id="back">Back</button>' : `<div class="or muted">or</div>
+    <button id="guest">Play as a guest</button>
+    <p class="muted guestnote">No password needed, just a name. Your games are kept in this browser only, so they won't show on other devices and are lost if you clear your browsing data. You can log in later and keep them.</p>`}
     <button id="gallery">Browse the windows</button>
   </div>`;
+  const done = async () => { signingIn = false; await loadMe(); const c = urlCode(); if (c) connect(c); else render(); };
   const go = async (path) => {
     const r = await api(path, 'POST', { name: document.getElementById('uname').value, password: document.getElementById('upass').value });
     if (!r.ok) return toast(r.data.error || 'Something went wrong');
-    await loadMe(); const c = urlCode(); if (c) connect(c); else render();
+    if (upgrading) toast('Logged in. Your games are now on your account');
+    done();
+  };
+  const guest = async () => {
+    const r = await api('/api/guest', 'POST', { name: document.getElementById('uname').value });
+    if (!r.ok) return toast(r.data.error || 'Something went wrong');
+    done();
   };
   document.getElementById('login').onclick = () => go('/api/login');
   document.getElementById('register').onclick = () => go('/api/register');
   document.getElementById('upass').onkeydown = (e) => { if (e.key === 'Enter') go('/api/login'); };
+  const g = document.getElementById('guest'); if (g) g.onclick = guest;
+  const b = document.getElementById('back'); if (b) b.onclick = () => { signingIn = false; render(); };
   document.getElementById('gallery').onclick = () => openGallery();
 }
 
@@ -216,15 +231,17 @@ function renderHome() {
   const c0 = joinCode || ''; joinCode = '';
   $app.innerHTML = `<div class="home panel">
     <h2>Hi ${esc(ME.name)}</h2>
+    ${ME.guest ? '<p class="muted guestnote">You\'re playing as a guest, so your games are kept in this browser only. <a href="#" id="keep">Log in or create an account</a> to keep them and play from any device.</p>' : ''}
     <button class="primary" id="create">Create a room</button>
     <div class="row"><input id="code" placeholder="Room code" maxlength="4" value="${c0}"><button id="join">Join</button></div>
-    <h3 style="margin-top:8px">My games</h3>
+    <h3 style="margin-top:8px">My games${ME.guest ? ' <span class="muted">(this browser)</span>' : ''}</h3>
     <div class="games">${myGames.map(gameLine).join('') || '<span class="muted">No games yet. Games you join show up here, so you can pick them up again any time.</span>'}</div>
     <button id="gallery">Browse the windows</button>
     <button id="editor">Pattern editor (add your own windows)</button>
   </div>`;
   document.getElementById('editor').onclick = () => openEditor();
   document.getElementById('gallery').onclick = () => openGallery();
+  const k = document.getElementById('keep'); if (k) k.onclick = (e) => { e.preventDefault(); signingIn = true; render(); };
   document.getElementById('create').onclick = () => createRoom();
   document.getElementById('join').onclick = () => { const c = document.getElementById('code').value.toUpperCase().trim(); if (!/^[A-Z]{4}$/.test(c)) return toast('Room codes are 4 letters'); connect(c, { t: 'join' }); };
   $app.querySelectorAll('[data-open]').forEach((el) => (el.onclick = () => connect(el.dataset.open)));
@@ -233,7 +250,7 @@ function renderHome() {
 function renderLobby() {
   $app.innerHTML = `<div class="home panel">
     <h2>Waiting room</h2>
-    <p class="muted">Share the code <span class="code">${code}</span> or the link. Players on any device can join until the host starts. Everyone needs an account.</p>
+    <p class="muted">Share the code <span class="code">${code}</span> or the link. Players on any device can join until the host starts, with an account or as a guest.</p>
     <ul class="players">${S.players.map((p, i) => `<li>${esc(p.name)} ${i === 0 ? '<span class="muted">(host)</span>' : ''} ${p.bot ? '<span class="muted">bot</span>' : ''} ${p.connected ? '' : '<span class="off">offline</span>'} ${isHost && p.bot ? `<button data-rmbot="${i}">Remove</button>` : ''}</li>`).join('')}</ul>
     ${S.players.length === 6 ? '<p class="why">With 6 players, tick Focal points or Rare glass: there are only 5 secret colors.</p>' : ''}
     ${isHost && S.players.length < 6 ? `<p>Add a bot: <button data-addbot="easy">Easy</button> <button data-addbot="medium">Medium</button> <button data-addbot="hard">Hard</button> <button data-addbot="expert">Expert</button></p><p class="muted">Play solo against bots, or fill empty seats while friends join.</p>` : ''}

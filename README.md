@@ -33,9 +33,11 @@ Friends on the same Wi-Fi can open `http://<your-computer-ip>:3000`. Accounts, g
 
 ### Playing
 
-Create an account (name and password), press **Create a room**, then share the code or the **Copy link** button. Everyone who joins needs an account.
+Create an account (name and password) or press **Play as a guest** (just a name), then press **Create a room** and share the code or the **Copy link** button. Friends can join with an account or as guests.
 
-- **My games:** every game you're in is listed on the home screen, with whose turn it is. Leave any time and open it again later, from any device you log in on.
+- **Guests:** a guest's seats are kept in that browser (a cookie that lasts about a year), so a guest can leave and come back on the same browser. Their games don't show on other devices and are lost if they clear their browsing data. A guest can log in or create an account at any time (the **Log in** button at the top) and keeps every game they're in.
+
+- **My games:** every game you're in is listed on the home screen, with whose turn it is. Leave any time and open it again later, from any device you log in on (guests: from the same browser).
 - **Turn timer:** in the waiting room the host picks **No timer** (a game can stretch over days) or **2 minutes per turn** (when time runs out, that player passes).
 - Rooms are kept for 30 days without activity.
 
@@ -123,7 +125,7 @@ With a server running, `PORT=3000 npm test` (Node) or `HOST=localhost:8787 npm t
 - `server/game.js`: rules engine (drafting, placement, tools, scoring)
 - `server/patterns.js`: the 64 built-in window patterns
 - `server/room.js`: one room's players, seats, messages, bot turns and turn clock, shared by both servers
-- `server/accounts.js`: accounts, password hashing (PBKDF2), login sessions and game lists
+- `server/accounts.js`: accounts, guests, password hashing (PBKDF2), login sessions and game lists
 - `server/bots.js`: Easy, Medium, Hard and Expert bots
 - `server/index.js`: Node server
 - `worker/index.js`: Cloudflare Worker and Durable Objects

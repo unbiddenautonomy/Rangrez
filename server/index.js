@@ -8,7 +8,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { WebSocketServer } = require('ws');
 const G = require('./game');
 const { Room, upsertPatterns, randomCode, validCode } = require('./room');
-const { Accounts, handleAccountRoute, readCookie, ACCOUNT_ROUTES } = require('./accounts');
+const { Accounts, handleAccountRoute, ACCOUNT_ROUTES } = require('./accounts');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -46,7 +46,7 @@ function getRoom(code) {
 }
 const roomExists = (code) => rooms.has(code) || db.all('SELECT 1 FROM rooms WHERE code = ?', code).length > 0;
 
-const json = (res, code, body, cookie) => { res.writeHead(code, { 'Content-Type': 'application/json', ...(cookie ? { 'Set-Cookie': cookie } : {}) }); res.end(JSON.stringify(body)); };
+const json = (res, code, body, cookies) => { res.writeHead(code, { 'Content-Type': 'application/json', ...(cookies && cookies.length ? { 'Set-Cookie': cookies } : {}) }); res.end(JSON.stringify(body)); };
 const readBody = (req) => new Promise((resolve, reject) => {
   let body = ''; req.on('data', (c) => { body += c; if (body.length > 1e6) req.destroy(); });
   req.on('end', () => { try { resolve(body ? JSON.parse(body) : {}); } catch (e) { reject(e); } });
@@ -55,12 +55,12 @@ const readBody = (req) => new Promise((resolve, reject) => {
 async function api(req, res, url) {
   if (ACCOUNT_ROUTES.test(url)) {
     const r = await handleAccountRoute(accounts, { method: req.method, path: url, cookie: req.headers.cookie, secure: false, body: () => readBody(req) });
-    return json(res, r.status, r.body, r.cookie);
+    return json(res, r.status, r.body, r.cookies);
   }
   if (url === '/api/new-room') { let c; do { c = randomCode(); } while (roomExists(c)); return json(res, 200, { code: c }); }
   if (url === '/api/patterns' && req.method === 'GET') return json(res, 200, { builtin: G.PATTERNS, reference: G.REFERENCE_PATTERNS, custom: getCustoms() });
-  const user = await accounts.userFromToken(readCookie(req.headers.cookie));
-  if (!user) return json(res, 401, { error: 'Log in first' });
+  const user = await accounts.identify(req.headers.cookie);
+  if (!user) return json(res, 401, { error: 'Log in or play as a guest first' });
   if (url === '/api/patterns' && req.method === 'POST') {
     try { const list = upsertPatterns(getCustoms(), await readBody(req)); setCustoms(list); return json(res, 200, { custom: list }); }
     catch (e) { return json(res, 400, { error: e.message }); }
@@ -84,12 +84,12 @@ const server = http.createServer((req, res) => {
   });
 });
 
-// WebSocket endpoint: /ws/<ROOMCODE>, only for logged-in players.
+// WebSocket endpoint: /ws/<ROOMCODE>, for logged-in players and guests.
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', async (req, socket, head) => {
   const m = req.url.match(/^\/ws\/([A-Za-z]{4})/);
   const code = m && m[1].toUpperCase();
-  const user = await accounts.userFromToken(readCookie(req.headers.cookie)).catch(() => null);
+  const user = await accounts.identify(req.headers.cookie).catch(() => null);
   if (!code || !validCode(code) || !user) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.user = user;

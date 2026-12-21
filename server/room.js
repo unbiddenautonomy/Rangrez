@@ -1,7 +1,8 @@
 // One game room, independent of transport. Used by the Node server (server/index.js)
 // and by the Cloudflare Durable Object (worker/index.js).
-// A socket only needs send(string) and close(), plus sock.user = { id, name } for a logged-in player
-// (set by the server from the session cookie, never by the client).
+// A socket only needs send(string) and close(), plus sock.user = { id, name, guestIds? } for a
+// logged-in player or { id, name, guest: true } for a guest (set by the server from the session or
+// guest cookie, never by the client). guestIds are guests this account took over: their seats are its seats.
 const G = require('./game');
 const Bots = require('./bots');
 const BOT_DELAY = +(globalThis.process && process.env && process.env.BOT_DELAY) || 900; // ms a bot 'thinks' before moving, so humans can follow along
@@ -48,14 +49,15 @@ class Room {
     const g = this.game;
     try {
       const user = sock.user;
-      if (!user) throw new Error('Please log in first');
-      const mine = this.seats.findIndex((s) => s.userId === user.id);
+      if (!user) throw new Error('Please log in or play as a guest first');
+      const mine = this.seats.findIndex((s) => s.userId === user.id || (user.guestIds && user.guestIds.includes(s.userId)));
+      if (mine >= 0) this.seats[mine].userId = user.id; // a guest seat now belongs to the account
       const seat = this.seatOf(sock);
       if (m.t === 'create') {
         if (!this.isEmpty()) throw new Error('That room code is taken');
         G.addPlayer(g, 0, user.name); this.seats.push({ userId: user.id, socket: null }); this.attach(sock, 0);
       } else if (m.t === 'join' || m.t === 'resume') {
-        // Your account already has a seat here: pick the game up again, from any device.
+        // You already have a seat here: pick the game up again (an account from any device, a guest from this browser).
         if (mine >= 0) this.attach(sock, mine);
         else if (m.t === 'resume') return send({ t: 'resumeFailed', code: this.code, open: !this.isEmpty() && g.phase === 'lobby' });
         else {

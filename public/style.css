@@ -133,6 +133,9 @@ input::placeholder { color: #6f6a85; }
 .home .row { display: flex; gap: 10px; }
 .home .row input { flex: 1; min-width: 0; }
 .home .row button { flex: none; }
+.home .or { text-align: center; margin: -4px 0; }
+.home .guestnote { text-align: center; margin: 0; }
+.home .guestnote a { color: inherit; }
 .players { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 6px; }
 .players li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .players li button { margin-left: auto; padding: 6px 12px; font-size: 12px; }
