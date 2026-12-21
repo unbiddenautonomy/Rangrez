@@ -716,3 +716,35 @@ html, body, body * { font-variant-numeric: lining-nums !important; }
 .pool .die.reroll { animation: rz-reroll .5s ease-out; }
 .window .die.drop-in { animation: rz-drop .38s cubic-bezier(.2, .9, .3, 1.2); }
 @media (prefers-reduced-motion: reduce) { .pool .die.roll-in, .pool .die.reroll, .window .die.drop-in { animation: none; } }
+
+/* ---------- Nebula dice: gas flowing inside each die (drawn by public/nebula.js), tinted with the die's color ---------- */
+:where([data-skin="nebula"] .die) { position: relative; }
+.die canvas.nebula { display: none; }
+[data-skin="nebula"] .die:not(.d-X):not(.d-O):not(.broken) { overflow: hidden; isolation: isolate; background-image: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.16), inset 0 -3px 6px rgba(0,0,0,.35), 0 0 10px color-mix(in srgb, var(--dc) 40%, transparent), 0 3px 8px rgba(0,0,0,.45); }
+[data-skin="nebula"] .die canvas.nebula { display: block; position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; mix-blend-mode: overlay; pointer-events: none; }
+[data-skin="nebula"] .die:not(.d-X) i { background: #fffaf0; box-shadow: 0 0 0 1.5px rgba(10,8,20,.7), 0 0 5px rgba(10,8,20,.55); }
+[data-skin="nebula"] .die.d-Y i { background: #241800; box-shadow: 0 0 0 1.5px rgba(255,248,225,.8), 0 0 5px rgba(255,248,225,.5); }
+
+/* ---------- Dye vat: deep indigo night, ivory rims; color cells hold a dark, still patch of the same gas ---------- */
+[data-theme="vat"] {
+  --ink: #05040f; --bg: #0b0a1e; --bg2: #15133a;
+  --board: #1a1838; --board-2: #0d0c22; --board-rim: #e9dfc6;
+  --pane: linear-gradient(160deg, #2c2a55, #201e44);
+  --gold: #e9dfc6; --gold-hi: #fff6e0; --gold-lo: #9d94b8;
+  --line: rgba(233,223,198,.18); --line-strong: rgba(233,223,198,.5);
+}
+[data-theme="vat"] body { background:
+  radial-gradient(900px 500px at 15% -5%, rgba(122,74,156,.28), transparent 60%),
+  radial-gradient(900px 600px at 95% 105%, rgba(46,90,156,.25), transparent 60%),
+  radial-gradient(700px 400px at 60% 40%, rgba(183,58,52,.08), transparent 60%),
+  linear-gradient(180deg, var(--bg2), var(--bg) 45%, var(--ink)); }
+[data-theme="vat"] .cell[class*="c-"] { opacity: .85;
+  background: url(/nebula.jpg) 0 0 / 300% 300%, linear-gradient(160deg, color-mix(in srgb, var(--cc) 68%, #000), color-mix(in srgb, var(--cc) 48%, #000));
+  background-blend-mode: soft-light, normal;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cc) 60%, #fff), inset 0 -3px 6px rgba(0,0,0,.35); }
+[data-theme="vat"] .cell[class*="c-"]:nth-child(3n+1) { background-position: 50% 0, 0 0; }
+[data-theme="vat"] .cell[class*="c-"]:nth-child(3n+2) { background-position: 100% 50%, 0 0; }
+[data-theme="vat"] .cell[class*="c-"]:nth-child(4n+3) { background-position: 0 100%, 0 0; }
+[data-theme="vat"] .cell[class*="c-"]:nth-child(5n) { background-position: 100% 100%, 0 0; }
+[data-theme="vat"] .cell:has(.die:not(.d-X)) { background: transparent; box-shadow: none; opacity: 1; }
